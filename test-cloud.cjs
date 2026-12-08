@@ -4,17 +4,20 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
 const {webcrypto} = require('node:crypto');
-const page=fs.readFileSync(path.join(__dirname,'EMPIREON_v87_51_City_Overview_Fix.html'),'utf8');
+const page=fs.readFileSync(path.join(__dirname,'EMPIREON_v87_52_City_Panorama.html'),'utf8');
 const code=fs.readFileSync(path.join(__dirname,'cloud.js'),'utf8');
 const version=page.match(/const CIVI_VERSION='([^']+)'/)[1];
 
-// Both city views use getElementById. Each must have exactly one matching
+// The city panorama and conquest scene use getElementById. Each must have exactly one matching
 // element in the static page, and that element must own the expected APIs.
-for (const [id, tag] of [['civi-city-scene', 'canvas'], ['civi-city-conquest-dialog', 'dialog']]) {
+for (const [id, tag] of [['civi-city-panorama', 'canvas'], ['civi-city-conquest-dialog', 'dialog']]) {
   assert.equal([...page.matchAll(new RegExp('\\bid="' + id + '"', 'g'))].length, 1, id);
   assert(new RegExp('<' + tag + '\\b[^>]*\\bid="' + id + '"').test(page), id);
 }
 
+const cityHeader = page.match(/<header class="city-screen-header">([\s\S]*?)<\/header>/)?.[1];
+assert(cityHeader?.includes('id="civi-city-panorama"'));
+assert(!page.includes('id="civi-city-scene"'));
 assert(page.includes('<script>\n'+code+'\n</script>'));
 assert(!page.includes('function saveToSlot(') && !page.includes('function civiDbWrite('));
 assert(!page.includes('empireon-cloud-open') && !page.includes('grant_type=password'));
