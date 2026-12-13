@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
 const {webcrypto} = require('node:crypto');
-const page=fs.readFileSync(path.join(__dirname,'EMPIREON_v87_53_City_Landmarks.html'),'utf8');
+const page=fs.readFileSync(path.join(__dirname,'EMPIREON_v87_55_Tutorial.html'),'utf8');
 const code=fs.readFileSync(path.join(__dirname,'cloud.js'),'utf8');
 const version=page.match(/const CIVI_VERSION='([^']+)'/)[1];
 
@@ -106,7 +106,14 @@ const context={
   const wrap=page.match(/window.openSaveMenu = function\(\) \{[\s\S]*?window.closeSaveLoadMenu = function\(\) \{ window.empireonSaves.close\(\); \};/)[0];
   context.isAnimatingAction=false;context.initAudio=()=>{};
   vm.runInNewContext(wrap,context);
+  context.empireonTutorial={step:'settle'};
+  await ui.checkpoint();
+  await context.window.openSaveMenu();
+  await context.window.openLoadMenu();
+  assert.equal(snapshots,0);
   assert.equal(seen.length,0);
+  assert.equal(messages.filter(text=>text.includes('Return to the main menu')).length,2);
+  context.empireonTutorial=null;
   const buttons=t=>list.buttons().filter(b=>b.textContent===t);
   await context.window.openSaveMenu();
   assert.equal(auth,1);assert.equal(buttons('Save').length,5);

@@ -230,7 +230,7 @@
     failureReported=true;
   }
   function checkpoint() {
-    if (!gameStarted) return;
+    if (!gameStarted || (typeof empireonTutorial !== 'undefined' && empireonTutorial)) return;
     try {
       // Capture the state before gameplay resumes or the main menu replaces it.
       queued=encodeRecord(record(snapshot(),0));
@@ -271,6 +271,10 @@
     return b;
   }
   async function menu(mode) {
+    if (typeof empireonTutorial !== 'undefined' && empireonTutorial) {
+      showMsg(message('Return to the main menu to access your saves.', 'כדי לגשת לשמירות, חזרו לתפריט הראשי.'));
+      return;
+    }
     const id=++generation;
     const modal=document.getElementById('save-load-modal'), list=document.getElementById('save-slot-list');
     const status=document.getElementById('save-load-subtitle'), saving=mode==='save';
