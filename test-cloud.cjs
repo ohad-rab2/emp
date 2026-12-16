@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
 const {webcrypto} = require('node:crypto');
-const page=fs.readFileSync(path.join(__dirname,'EMPIREON_v87_58_Map_Connections.html'),'utf8');
+const page=fs.readFileSync(path.join(__dirname,'EMPIREON_v87_59_Performance.html'),'utf8');
 const code=fs.readFileSync(path.join(__dirname,'cloud.js'),'utf8');
 const version=page.match(/const CIVI_VERSION='([^']+)'/)[1];
 
@@ -100,6 +100,36 @@ const context={
     return reply([{id:rowid}]);
   }
 };
+// Optional: node test-cloud.cjs --worker [--fail-worker]
+// Exercise the browser worker source in a separate Node thread without a network.
+let encoderThread, replies=0, sent=0;
+if(process.argv.includes('--worker')){
+  const {Worker:Thread}=require('node:worker_threads');
+  const {resolveObjectURL}=require('node:buffer');
+  context.structuredClone=structuredClone;
+  context.Worker=class {
+    constructor(url){
+      const source=resolveObjectURL(url).text();
+      this.ready=source.then(script=>{
+        const prefix='const {parentPort}=require("node:worker_threads");global.self={postMessage:m=>parentPort.postMessage(m)};\n';
+        const suffix='\nparentPort.on("message", data=>self.onmessage({data}));';
+        encoderThread=new Thread(prefix+script+suffix,{eval:true});
+        encoderThread.on('message',data=>{replies++;this.onmessage?.({data});});
+        encoderThread.on('error',e=>{console.error(e);this.onerror?.(e);});
+      });
+    }
+    postMessage(value){
+      sent++;
+      const copy=structuredClone(value);
+      this.ready.then(()=>{
+        if(process.argv.includes('--fail-worker'))this.onerror?.({});
+        else encoderThread.postMessage(copy);
+      });
+    }
+    terminate(){encoderThread?.terminate();}
+  };
+}
+
 (async()=>{
   vm.runInNewContext(code,context);
   const ui=context.window.empireonSaves, list=ids['save-slot-list'], modal=ids['save-load-modal'], status=ids['save-load-subtitle'];
@@ -274,8 +304,14 @@ const context={
   await report.submit('City does not open',data);
   assert.deepEqual(reports,[{user_id:'aa',bug_description:'City does not open',bug_data:data,game_version:version}]);
   assert.equal(auth,1);
+  if(context.Worker){
+    assert(sent>0);
+    if(process.argv.includes('--fail-worker'))assert.equal(replies,0);
+    else assert(replies>5 && sent===replies);
+    console.log('Encoder messages',sent,'replies',replies);
+  }
   console.log('PASS: all embedded scripts parse; real menu and autosave entry points, anonymous sign-in, 5 slots, reload, overwrite conflict, deletion, offline failure/retry, legacy import without duplicates; no browser game-state writes.');
   console.log('PASS: loading never creates autosaves. Queued checkpoints preserve their game state, and online recovery retries the same snapshot.');
   console.log('PASS: bug reports use the save session and insert only, with database defaults and recovery from a failed request.');
   console.log('PASS: gzip round trip with Hebrew and history, plain JSON fallback, exact retry after timeout, confirmation after lost response and serialized autosave/manual uploads.');
-})().catch(e=>{console.error(e);process.exitCode=1});
+})().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>encoderThread?.terminate());

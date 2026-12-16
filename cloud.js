@@ -118,14 +118,94 @@
     if (!packedHistoryMaps.has(snapshot.map)) packedHistoryMaps.set(snapshot.map, compactTileMap(snapshot.map));
     return {...snapshot, map:packedHistoryMaps.get(snapshot.map)};
   }
-  function record(state, slot) {
-    const compact = {...state, map:compactTileMap(state.map)};
-    if (Array.isArray(state.gameHistory)) compact.gameHistory = state.gameHistory.map(compactHistorySnapshot);
-    return {slot, name:String(state.saveName || 'EMPIREON').slice(0,200),
-      turn_number:state.turnNumber ?? 1, game_version:CIVI_VERSION, schema_version:1,
-      revision:crypto.randomUUID(), state:compact};
+  // V87.59. Offload compaction, JSON and gzip. A worker never receives a
+  // session, a database credential or a network request. It only builds a body.
+  function packRow(row,historyPacked=false) {
+    const state={...row.state,map:compactTileMap(row.state.map)};
+    if (!historyPacked && Array.isArray(state.gameHistory)) state.gameHistory=state.gameHistory.map(compactHistorySnapshot);
+    return {...row,state};
   }
-  function encodeRecord(row) {
+  function record(state,slot) {
+    return {slot,name:String(state.saveName || 'EMPIREON').slice(0,200),
+      turn_number:state.turnNumber ?? 1,game_version:CIVI_VERSION,schema_version:1,
+      revision:crypto.randomUUID(),state};
+  }
+  function startEncoder() {
+    let history=new Map();
+    self.onmessage=async event=>{
+      try {
+        const {row,refs,updates}=event.data;
+        if(refs){
+          const current=new Map(updates.map(([id,s])=>[id,compactHistorySnapshot(s)]));
+          row.state.gameHistory=refs.map(id=>{
+            const snapshot=current.get(id) || history.get(id);
+            if(!snapshot)throw Error('Missing history snapshot');
+            current.set(id,snapshot);
+            return snapshot;
+          });
+          history=current;
+        }
+        self.postMessage(await encodeLocal(packRow(row,true)));
+      } catch {self.postMessage(null);}
+    };
+  }
+  let encoder=null,encoderBusy=false,encoderDisabled=false,serial=0;
+  let recentHistory=new WeakMap();
+  function createEncoder(){
+    const script=['"use strict";','const packedHistoryMaps=new WeakMap();',
+      compactTileMap.toString(),compactHistorySnapshot.toString(),packRow.toString(),
+      encodeLocal.toString(),startEncoder.toString(),'startEncoder();'].join('\n');
+    const url=URL.createObjectURL(new Blob([script],{type:'text/javascript'}));
+    try{return new Worker(url);}finally{URL.revokeObjectURL(url);}
+  }
+  function encodeRecord(row){
+    const local=source=>encodeLocal(packRow(source));
+    if(encoderDisabled||encoderBusy||typeof Worker!=='function'||typeof structuredClone!=='function'||
+       typeof URL.createObjectURL!=='function'||typeof CompressionStream!=='function'||typeof DecompressionStream!=='function')return local(row);
+    let stable,packet,next;
+    try{
+      if(!encoder)encoder=createEncoder();
+      // The live map is already copied by makeSaveData. History snapshots
+      // are immutable. Clone the remaining mutable values once for recovery
+      // even if the player loads another game before the worker replies.
+      const {gameHistory:history,map,...live}=row.state;
+      stable={...row,state:{...structuredClone(live),map,gameHistory:Array.isArray(history)?history.slice():history}};
+      const updates=[];
+      next=new WeakMap();
+      const refs=Array.isArray(history)?history.map(snapshot=>{
+        let id=recentHistory.get(snapshot);
+        if(!id){id=++serial;updates.push([id,snapshot]);}
+        next.set(snapshot,id);
+        return id;
+      }):null;
+      packet={row:{...stable,state:{...stable.state,gameHistory:refs?undefined:history}},refs,updates};
+    }catch{
+      encoder?.terminate();encoder=null;encoderDisabled=true;
+      return local(row);
+    }
+    encoderBusy=true;
+    return new Promise((resolve,reject)=>{
+      const worker=encoder;
+      let done=false;
+      const timeout=setTimeout(()=>finish(null),30000);
+      function finish(body){
+        if(done)return;
+        done=true;clearTimeout(timeout);
+        worker.onmessage=worker.onerror=worker.onmessageerror=null;
+        encoderBusy=false;
+        if(typeof body==='string'){
+          recentHistory=next;resolve(body);return;
+        }
+        worker.terminate();encoder=null;encoderDisabled=true;
+        try{resolve(local(stable));}catch(error){reject(error);}
+      }
+      worker.onmessage=event=>finish(event.data);
+      worker.onerror=event=>{event.preventDefault?.();finish(null);};
+      worker.onmessageerror=()=>finish(null);
+      try{worker.postMessage(packet);}catch{finish(null);}
+    });
+  }
+  function encodeLocal(row) {
     const {savedAt, saveThumbnail, ...gameState} = row.state;
     // Serialize immediately so the autosave can survive a change of game while it compresses.
     const json = JSON.stringify(gameState);
