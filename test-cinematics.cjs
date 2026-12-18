@@ -1,8 +1,8 @@
 // Offline, deterministic tests for the actual release code. No network, real timers, or game saves.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const read=file=>fs.readFileSync(path.join(__dirname,file),'utf8');
-const doc=read('EMPIREON_v87_60_Cinematics.html'),bundle=read('EMPIREON_Medieval_01.js');
-const cinema=doc.match(/<script id="empireon-cinema-v8760">([\s\S]*?)<\/script>/)[1];
+const doc=read('EMPIREON_v87_62_Cinematics.html'),bundle=read('EMPIREON_Medieval_01.js');
+const cinema=doc.match(/<script id="empireon-cinema-v8762">([\s\S]*?)<\/script>/)[1];
 function extract(start,end){
  const from=doc.indexOf(start),to=doc.indexOf(end,from+1);
  assert(from>=0&&to>from,start);return doc.slice(from,to);
@@ -59,21 +59,44 @@ function simulateKey(key){events.keydown({key,preventDefault:noop,stopImmediateP
 async function test(){
  events.load();assert.equal(current.src,'EMPIREON_Medieval_01.js');
  current.onerror();make();assert.equal(gains,1);clean();assert.equal(film.save().entries[0].era,2);
- film.open();run(bundle);assert.equal(nodes['ef-strip'].children.length,8);
+ film.open();run(bundle);
+ assert.equal(current.src,'EMPIREON_Ancient_02.js');assert(nodes['ef-view'].disabled);
+ const baseOnly={era:2,unit:'swordsman',to:'ROME',walls:true};
+ const ancient={era:1,unit:'catapult',to:'ASSYRIA',walls:false};
+ assert(film.play(baseOnly,noop,true));last.onended();clean();
+ assert(!film.play(ancient,noop,true));current.onerror();assert(!nodes['ef-view'].disabled);
+ assert(film.play(baseOnly,noop,true));last.onended();clean();
+ nodes['ef-view'].onclick();assert.equal(current.src,'EMPIREON_Ancient_02.js');
+ run(read('EMPIREON_Ancient_02.js'));
+ assert.equal(current.src,'EMPIREON_Bronze_03.js');assert(nodes['ef-view'].disabled);
+ const scout={...ancient,unit:'scout'};
+ assert(!film.play(scout,noop,true));current.onerror();assert(!nodes['ef-view'].disabled);
+ assert(film.play(ancient,noop,true));last.onended();clean();
+ nodes['ef-view'].onclick();assert.equal(current.src,'EMPIREON_Bronze_03.js');
+ run(read('EMPIREON_Bronze_03.js'));assert.equal(nodes['ef-strip'].children.length,8);
+ assert.equal(nodes['ef-form'].children[1].children[1].children.length,6);
+ assert.deepEqual([...film.route(scout)],[0,16,26,29,30,17,18,7,23]);
+ for(const unit of ['guard','warrior'])assert.deepEqual([...film.route({...ancient,unit})],[0,16,26,27,30,17,18,7,23]);
+ for(const unit of ['swordsman','pikeman','city_guard'])assert.deepEqual([...film.route({...ancient,unit})],[0,16,2,3,4,17,18,7,23]);
+ assert.deepEqual([...film.route(ancient)],[0,16,13,14,4,17,18,7,23]);
+ assert.deepEqual([...film.route({...ancient,walls:true})],[...film.route(ancient)]);
+ assert.deepEqual([...film.route({...ancient,era:2})],[0,10,13,14,4,5,6,7,23]);
+ const civs=['ENGLAND','JAPAN','ROME','AMERICA','MONGOLIA','TURKEY','EGYPT','ASSYRIA','INCA','PERSIA'];
+ assert.equal(nodes['ef-form'].children[2].children[1].children.length,10);
  let n=0;
  const files=new Set();
- for(const walls of [false,true])for(const type of ['swordsman','horseman','catapult'])for(const to of ['ENGLAND','JAPAN','ROME']){
-  const params={era:2,walls,unit:type,to};
+ for(const scene of ['0','1','ancient'])for(const type of ['swordsman','horseman','catapult','warrior','archer','scout'])for(const to of civs){
+  const params={era:scene==='ancient'?1:2,walls:scene==='1',unit:type,to};
   assert(film.play(params,noop,true));assert(screen.open&&ctx.musicAudio.muted&&ctx.isAnimatingAction);assert.equal(last.volume,.7);
   const b=media.get(last.src);assert.equal(b.type,'video/mp4');assert(b.size>2100000);
   const buf=Buffer.from(await b.arrayBuffer());
   let boxes=[],p=0;while(p<buf.length){let size=buf.readUInt32BE(p);assert(size>7);boxes.push(buf.toString('ascii',p+4,p+8));p+=size;}
   assert.equal(p,buf.length);assert.equal(boxes.filter(x=>x==='moof').length,8);
-  const name=[+walls,type,to].join('-')+'.mp4';
+  const name=[scene,type,to].join('-')+'.mp4';
   if(process.env.EMPIREON_QA_DIR)fs.writeFileSync(path.join(process.env.EMPIREON_QA_DIR,name),buf);
-  files.add(b.size);n++;last.onended();clean();assert(media.size<=2);
+  files.add(require('crypto').createHash('sha256').update(buf).digest('hex'));n++;last.onended();clean();assert(media.size<=2);
  }
- assert.equal(files.size,18);assert.equal(film.save().seen.length,0);
+ assert.equal(files.size,180);assert.equal(film.save().seen.length,0);
  const fields=nodes['ef-form'].children;
  for(const [idx,val] of [[0,'walls'],[1,'catapult'],[2,'JAPAN']]){let select=fields[idx].children[1];select.value=val;select.onchange();}
  nodes['ef-view'].onclick();assert(screen.open);simulateKey('Escape');assert(gallery.open);simulateKey('Escape');assert(!gallery.open);
@@ -85,7 +108,9 @@ async function test(){
  setting('all');gallery.close();
  make('destroy');clean();assert.equal(gains,4);assert.equal(ctx.cities.length,0);
  make('capture',unit('ROME','tank'));clean();assert.equal(gains,5);
- assert.equal(film.route({era:2,to:'AMERICA',unit:'swordsman'}),null);
+ assert.equal(film.route({era:2,to:'UNKNOWN',unit:'swordsman'}),null);
+ assert.deepEqual([...film.route({era:1,to:'AMERICA',unit:'archer'})],[0,16,26,28,30,17,18,7,19]);
+ assert.deepEqual([...film.route({era:2,to:'AMERICA',unit:'swordsman',walls:true})],[0,1,2,3,4,5,6,7,19]);
  assert.equal(film.route({era:6,to:'ENGLAND',unit:'horseman'}),null);
  reduce=true;make();clean();assert.equal(gains,6);reduce=false;
  playMode='deny';make();await new Promise(r=>setImmediate(r));clean();assert.equal(gains,7);
@@ -99,6 +124,7 @@ async function test(){
  let losses=0;assert(ctx.civiPresentCityLosses(()=>losses++));assert.equal(ctx.civiCityScenes.length,0);
  last.onended();clean();assert.equal(losses,1);assert(!ctx.civiPresentCityLosses(noop));
  film.open();setting('journal');gallery.close();assert(!film.play(film.save().entries[0],noop));film.open();setting('off');assert.equal(media.size,0);gallery.close();
+ setting('all');run(bundle);setting('off');run(read('EMPIREON_Ancient_02.js'));assert.equal(media.size,0);
  film.reset();film.restore({entries:[{},null,1],seen:[undefined,'bad']});assert.equal(film.save().entries.length,0);
  console.log('PASS • '+n+' film assemblies, controls, conquest, AI loss, grouped losses, silent fallback, save/restore, journal, skip, missing data, blocked playback, stalls, session change, no duplicate rewards.');
 }
