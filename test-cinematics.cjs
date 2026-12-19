@@ -1,13 +1,14 @@
 // Offline, deterministic tests for the actual release code. No network, real timers, or game saves.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const read=file=>fs.readFileSync(path.join(__dirname,file),'utf8');
-const doc=read('EMPIREON_v87_64_Cinematics.html');
-const cinema=doc.match(/<script id="empireon-cinema-v8764">([\s\S]*?)<\/script>/)[1];
+const doc=read('EMPIREON_v87_65_Cinematics.html');
+const cinema=doc.match(/<script id="empireon-cinema-v8765">([\s\S]*?)<\/script>/)[1];
 function extract(start,end){
  const from=doc.indexOf(start),to=doc.indexOf(end,from+1);
  assert(from>=0&&to>from,start);return doc.slice(from,to);
 }
-const nodes={},events={},media=new Map(),pending=new Set(),defaults={};
+const playbackKey='empireon-capture-playback-1';
+const nodes={},events={},media=new Map(),pending=new Set(),defaults={[playbackKey]:'first'};
 let nonce=0,current,reduce=false,playMode='ok',ctx,last,voice=0,gains=0,sounds=0;
 const run=src=>vm.runInContext(src,ctx),noop=()=>{};
 class Element{
@@ -15,7 +16,7 @@ class Element{
  append(...items){this.children.push(...items);}
  appendChild(item){this.append(item);if(item.tag==='script')current=item;}
  replaceChildren(...items){this.children=items;}
- querySelector(tag){return this.button??=new Element(tag);}
+ querySelector(tag){if(tag==='select')return this.children[0].children[1];return this.button??=new Element(tag);}
  remove(){} setAttribute(){} removeAttribute(){} focus(){} pause(){} load(){}
  showModal(){assert(!this.open);this.open=true;}
  close(){this.open=false;}
@@ -29,7 +30,7 @@ ctx=vm.createContext({console,window:win,document,Blob,atob,Image:class{complete
  URL:{createObjectURL:b=>{const id='film-'+(++nonce);media.set(id,b);return id;},revokeObjectURL:id=>media.delete(id)},
  localStorage:{getItem:k=>defaults[k],setItem:(k,v)=>defaults[k]=v},
  setTimeout:f=>{pending.add(f);return f;},clearTimeout:f=>pending.delete(f),
- civiLanguage:'he',civi84Text:he=>he,civiText:v=>v,civiStopUnitAudio:()=>voice++,gameStarted:true,gameSessionToken:1,isAnimatingAction:false,
+ civiLanguage:'he',civi84Text:(he,en)=>ctx.civiLanguage==='he'?he:en,civiText:v=>v,civiStopUnitAudio:()=>voice++,gameStarted:true,gameSessionToken:1,isAnimatingAction:false,
  musicAudio:{muted:false},soundEnabled:true,effectsVolume:.7,playerCivKey:'ROME',turnNumber:42,playerGoldPool:50,BUILDINGS:{WALLS:{cost:55}},cities:[],
  humanCivilizations:[],TECHNOLOGIES:{TOOLS:{era:1},MASONRY:{era:2},STEAM:{era:4}},CIVILIZATIONS:{ROME:{name:'Rome'},JAPAN:{name:'Japan'},ENGLAND:{name:'England'},AMERICA:{name:'America'}},
  getCivilizationTechSet:key=>new Set([key==='ROME'?'STEAM':'MASONRY']),setCivGold:noop,recordHistoryEvent:noop,showMsg:noop,updateUI:noop,drawGame:noop,
@@ -43,7 +44,7 @@ run(cinema+'\n'+extract('function cityPanoramaEra(city){','function cityPanorama
  extract('function civiQueueCityLoss(city,from,to,e){','const civiEventsResetBefore=')+
  extract('function completeCityConquest(city, unit, mode, onComplete) {','function executeDirectCombatOrMove(')+
  extract('function civiAISiegeCity(u,city){','updateVision();return true;\n}')+'updateVision();return true;\n}');
-run(doc.match(/<script id="empireon-media-v8764">([\s\S]*?)<\/script>/)[1]);
+run(doc.match(/<script id="empireon-media-v8765">([\s\S]*?)<\/script>/)[1]);
 const film=run('civiFilms');
 const city=(owner='ENGLAND')=>({id:1,name:'Ravenna',civKey:owner,col:2,row:3,population:11,buildings:['WALLS']});
 const unit=(owner='ROME',type='horseman')=>({type:{type,attack:5,domain:'land'},civKey:owner,hp:2,col:1,row:3});
@@ -58,10 +59,16 @@ function setting(value){
 }
 function simulateKey(key){events.keydown({key,preventDefault:noop,stopImmediatePropagation:noop});}
 async function test(){
+ const disable=nodes['ef-no-more'],skip=nodes['ef-skip'];
+ const picker=()=>nodes['ef-mode'].querySelector('select');
+ assert.equal(defaults[playbackKey],'all','migrate first-only preference');
  // Automatic capture must also succeed before any idle preload or cache warmup.
- make('capture',unit('ROME','tank'));assert(screen.open);last.onended();clean();assert.equal(gains,1);
+ make('capture',unit('ROME','tank'));assert(screen.open);assert(!disable.hidden);
+ assert.equal(disable.textContent,'אל תציג יותר סרטוני כיבוש');assert.equal(skip.textContent,'דילוג');
+ skip.onclick();clean();assert.equal(gains,1);assert.equal(defaults[playbackKey],'all');
  film.reset();events.load();film.open();
  assert.equal(current,undefined);
+ assert.deepEqual(picker().children.map(e=>e.value),['all','journal','off']);
  assert.equal(nodes['ef-mode'].children[0].children[1].value,'all');
  assert.equal(nodes['ef-form'].children[0].children[1].children.length,7);
  assert.equal(nodes['ef-form'].children[1].children[1].children.length,14);
@@ -111,7 +118,7 @@ async function test(){
   if(process.env.EMPIREON_QA_DIR)fs.writeFileSync(path.join(process.env.EMPIREON_QA_DIR,name),buf);
   files.add(require('crypto').createHash('sha256').update(buf).digest('hex'));n++;last.onended();clean();assert(media.size<=2);
  }
- assert.equal(files.size,400);assert.equal(film.save().seen.length,0);
+ assert.equal(files.size,400);assert(!('seen' in film.save()));
  const fields=nodes['ef-form'].children;
  for(const [idx,val] of [[0,'industrial'],[1,'cannon'],[2,'AMERICA']]){let select=fields[idx].children[1];select.value=val;select.onchange();}
  nodes['ef-view'].onclick();assert(screen.open);
@@ -124,13 +131,22 @@ async function test(){
  nodes['ef-view'].onclick();assert(screen.open);simulateKey('Escape');assert(gallery.open);simulateKey('Escape');assert(!gallery.open);
  const c=make();assert.equal(c.civKey,'ROME');assert.equal(c.population,5);assert(screen.open);
  const late=last.onended;simulateKey(' ');late();clean();assert.equal(gains,2);
- const saved=JSON.parse(JSON.stringify(film.save()));assert.deepEqual(saved.seen,['ROME/win']);assert.equal(saved.entries.at(-1).era,2);
- film.reset();film.restore(saved);make();assert(screen.open);last.onended();clean();assert.equal(gains,3);
- film.open();setting('first');gallery.close();
- assert.equal(defaults['empireon-capture-playback-1'],'first');
+ const saved=JSON.parse(JSON.stringify(film.save()));saved.seen=['ROME/win'];assert.equal(saved.entries.at(-1).era,2);
+ film.reset();film.restore(saved);make();assert(screen.open);assert(!disable.hidden);
+ for(const key of ['Tab',' ','Enter']){
+  let stopped=false;
+  events.keydown({target:disable,key,stopImmediatePropagation:()=>stopped=true,preventDefault:()=>assert.fail('button keyboard navigation blocked')});
+  assert(stopped&&screen.open);
+ }
+ const oldFinish=last.onended,oldClick=disable.onclick;
+ disable.onclick();oldFinish();oldClick();clean();assert.equal(gains,3);
+ assert.equal(defaults[playbackKey],'journal');assert(disable.hidden);assert.equal(disable.onclick,null);
+ assert.equal(film.save().entries.length,2);
+ film.reset();film.restore(saved);
  assert(!film.play(saved.entries[0],noop));clean();
- film.open();const replay=nodes['ef-log'].children[0].children[1];replay.onclick();assert(screen.open);last.onended();assert.equal(gains,3);
- setting('all');gallery.close();
+ film.open();assert.equal(picker().value,'journal');
+ const replay=nodes['ef-log'].children[0].children[1];replay.onclick();assert(screen.open);assert(disable.hidden);last.onended();assert.equal(gains,3);
+ setting('all');assert.equal(defaults[playbackKey],'all');gallery.close();
  make('destroy');clean();assert.equal(gains,4);assert.equal(ctx.cities.length,0);
  make('capture',unit('ROME','tank'));assert(screen.open);last.onended();clean();assert.equal(gains,5);
  const tankSave=JSON.parse(JSON.stringify(film.save()));assert.equal(tankSave.entries.at(-1).unit,'tank');
@@ -155,7 +171,11 @@ async function test(){
  assert.equal(film.save().entries.length,2);assert.equal(ctx.civiCityScenes.length,2);
  let losses=0;assert(ctx.civiPresentCityLosses(()=>losses++));assert.equal(ctx.civiCityScenes.length,0);
  last.onended();clean();assert.equal(losses,1);assert(!ctx.civiPresentCityLosses(noop));
- film.open();setting('journal');gallery.close();assert(!film.play(film.save().entries[0],noop));film.open();setting('off');assert.equal(media.size,0);gallery.close();
+ ctx.civiLanguage='en';film.open();nodes['ef-view'].onclick();
+ assert(screen.open&&!disable.hidden);assert.equal(disable.textContent,'Don’t show conquest films again');
+ assert.equal(screen.dir,'ltr');disable.onclick();clean();assert(gallery.open);assert.equal(picker().value,'journal');
+ assert.equal(defaults[playbackKey],'journal');gallery.close();assert(!film.play(film.save().entries[0],noop));
+ ctx.civiLanguage='he';film.open();setting('off');assert.equal(media.size,0);gallery.close();
  assert(!film.play(musket,noop,true));assert(!film.play(musket,noop));
  // A single corrupt soldier clip must not replace the city, flag, wheel or officer.
  run("const bank=empireonFilmSource(); bank.raw[34]='invalid';bank.raw[1]=null;empireonFilmSource=()=>bank;");
@@ -164,6 +184,20 @@ async function test(){
  assert(film.play({...musket,unit:'tank'},noop));last.onended();clean();
  setting('off');assert.equal(media.size,0);
  film.reset();film.restore({entries:[{},null,1],seen:[undefined,'bad']});assert.equal(film.save().entries.length,0);
- console.log('PASS • '+routes+' era, unit, wall and flag combinations, '+n+' unique film assemblies, controls, conquest, AI loss, grouped losses, silent fallback, save/restore, journal, skip, missing data, blocked playback, stalls, session change, no duplicate rewards.');
+ // Boot a new player with each selection from browser storage. Do not reuse in-memory mode.
+ const reload=()=>run('(()=>{'+cinema+';return civiFilms;})()');
+ for(const pref of ['off','journal','all',null]){
+  defaults[playbackKey]=pref;
+  const fresh=reload();fresh.open();assert.equal(picker().value,pref||'all');gallery.close();
+  const active=pref==null||pref==='all';
+  assert.equal(fresh.play(musket,noop),active);
+  if(active){assert(screen.open);assert.equal(screen.dir,'rtl');disable.onclick();assert.equal(defaults[playbackKey],'journal');}
+  assert(!fresh.play(musket,noop));assert.equal(fresh.play(musket,noop,true),pref!=='off');
+  if(pref!=='off'){assert(disable.hidden);last.onended();}
+  clean();fresh.reset();
+ }
+ ctx.localStorage={getItem:()=>{throw Error('blocked')},setItem:()=>{throw Error('blocked')}};
+ const privateMode=reload();assert(privateMode.play(musket,noop));disable.onclick();clean();assert(!privateMode.play(musket,noop));privateMode.reset();
+ console.log('PASS • '+routes+' era, unit, wall and flag combinations, '+n+' unique film assemblies, opt-out, migration, keyboard, storage, settings, reload, conquest, AI loss, grouped losses, silent fallback, save/restore, journal, skip, missing data, blocked playback, stalls, session change, no duplicate rewards.');
 }
 test().catch(e=>{console.error(e);process.exitCode=1;});
