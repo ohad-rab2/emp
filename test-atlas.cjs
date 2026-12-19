@@ -1,0 +1,155 @@
+// Node.js 24. Offline gameplay tests with simulated browser APIs.
+const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
+const page=fs.readFileSync(require('path').join(__dirname,'EMPIREON_v87_67_Atlas.html'),'utf8');
+const ids=new Map(),events={},noop=()=>{},storage=new Map(),win={};
+const canvas=new Proxy({measureText:()=>({width:70}),createLinearGradient:()=>({addColorStop:noop}),createRadialGradient:()=>({addColorStop:noop}),getImageData:()=>({data:[]})},{get:(t,k)=>k in t?t[k]:noop});
+class E{
+ constructor(tag='div'){Object.assign(this,{id:'',tagName:tag.toUpperCase(),nodeType:1,innerHTML:'',textContent:'',dataset:{},children:[],value:'',style:{setProperty:noop,removeProperty:noop},classList:{add:noop,remove:noop,toggle:noop,contains:()=>false},open:false,readyState:0,offsetWidth:250,offsetHeight:140,width:1280,height:720,clientWidth:1280,clientHeight:720,options:[],files:[]});}
+ addEventListener(k,f){(this.listeners??={})[k]=f;} removeEventListener(){} getContext(){return canvas;}
+ appendChild(e){this.children.push(e);e.parentElement=this;return e;}
+ append(...a){for(const x of a)this.appendChild(x);} replaceChildren(...a){this.children=[];this.append(...a);}
+ setAttribute(k,v){this[k]=v;} getAttribute(k){return this[k]||null;} hasAttribute(){return false;} removeAttribute(k){delete this[k];}
+ getClientRects(){return [];}getBoundingClientRect(){return {top:0,left:0,width:120,height:30};}
+ contains(){return false;}closest(){return null;}matches(){return false;}querySelectorAll(){return [];}querySelector(s){return dom.getElementById(this.id+'_'+s);}
+ toDataURL(){return 'data:image/jpeg;base64,stub';}cloneNode(){return new E();}focus(){}blur(){}remove(){}click(){}insertAdjacentHTML(){}insertBefore(){}pause(){}load(){}play(){this.onplaying?.();return Promise.resolve();}
+ showModal(){this.open=true;}close(){this.open=false;}
+}
+const dom=Object.assign(new E(),{head:new E(),body:new E(),documentElement:new E(),createElement:t=>new E(t),createTextNode:t=>({nodeType:3,textContent:t}),getElementById:id=>{if(!ids.has(id))ids.set(id,Object.assign(new E(),{id}));return ids.get(id);}});
+Object.assign(win,{assert,window:win,globalThis:win,self:win,console,document:dom,Element:E,HTMLInputElement:E,HTMLButtonElement:E,HTMLSelectElement:E,HTMLElement:E,Node:{TEXT_NODE:3,ELEMENT_NODE:1},setTimeout:noop,clearTimeout:noop,setInterval:noop,clearInterval:noop,requestAnimationFrame:noop,cancelAnimationFrame:noop,requestIdleCallback:f=>f(),addEventListener:(k,f)=>{events[k]=f},removeEventListener:noop,performance,queueMicrotask:noop,localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},matchMedia:()=>({matches:false,addEventListener:noop}),navigator:{userAgent:'local'},location:{href:'https://local.invalid/',protocol:'https:'},innerWidth:1280,innerHeight:720,devicePixelRatio:1,Audio:E,Image:E,Blob,URL,atob,btoa,structuredClone,crypto,TextEncoder,TextDecoder,MutationObserver:class{observe(){}disconnect(){}},ResizeObserver:class{observe(){}},Worker:undefined,alert:noop,confirm:()=>false,fetch:()=>{throw Error('Unexpected network call')}});
+dom.getElementById('civi-bug-form').elements=new Proxy({},{get:(t,k)=>dom.getElementById("field"+k)});
+const ctx=vm.createContext(win);const run=(s,n)=>vm.runInContext(s,ctx,{filename:n,timeout:25000});
+try{
+ let i=0;for(const [_,js] of page.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi))run(js,'script'+(++i));
+ console.log('Scripts booted',i);
+ run('('+checks.toString()+')()','atlas-checks');
+}catch(e){console.error(e.stack.slice(-1350));process.exitCode=1;}
+function checks(){
+for(const [key,v] of Object.entries({'cfg-mapsize':'small','cfg-difficulty':'normal','cfg-player-civ':'EGYPT','cfg-water':'55','cfg-rivals':'3','cfg-mapstyle':'continent'}))document.getElementById(key).value=v;
+syncMapConfig=()=>{};
+updateUI=()=>{};drawGame=()=>{};showMsg=()=>{};initAudio=()=>{};playSound=()=>{};updateActionQueueBar=()=>{};centerCameraOn=()=>{};startNewGameFromConfig(false);
+queueConstructionCompletion=()=>{};
+const el=id=>document.getElementById(id);
+const home={name:'Thebes',id:71,civKey:playerCivKey,col:8,row:8,population:11,buildings:[],allocation:{growth:.25,gold:.25,production:.25,science:.25},productionQueue:[],productionProgress:0,foodStored:0};
+const worker={...units[0],id:75,civKey:playerCivKey,type:UNITS.WORKER,col:9,row:8,status:'active',hp:10,movesLeft:2,transportId:null,workerProject:null,automation:null,plannedRoute:null};
+units=[worker];cities=[home];selectedUnit=worker;selectedCity=null;
+for(const p of getHexesInRange(8,8,7))Object.assign(map[p.col][p.row],{terrain:TERRAIN.PLAINS,improvement:null,resource:null,hasRoad:false,hasRailroad:false,hasBulletTrain:false,hasFiberOptic:false,hasOilPipeline:false,falloutUntil:0});
+unlockedTechs.add('STEAM_POWER');unlockedTechs.add('TELECOMMUNICATIONS');
+const track=map[9][8];
+assert(workerBuildProblem(worker,'BULLET_TRAIN',track));
+assert.equal(connectionJobType(track,'BULLET_TRAIN'),'ROAD');
+applyWorkerInfrastructure(track,'ROAD');
+assert(workerBuildProblem(worker,'BULLET_TRAIN',track));
+assert.equal(connectionJobType(track,'BULLET_TRAIN'),'RAILROAD');
+applyWorkerInfrastructure(track,'RAILROAD');
+track.improvement='FARM';track.hasFiberOptic=true;
+assert.equal(connectionJobType(track,'BULLET_TRAIN'),'BULLET_TRAIN');
+assert.equal(workerProjectTurns(worker,'BULLET_TRAIN'),2);
+assert(IMPROVEMENTS.BULLET_TRAIN.desc.includes('2 turns'));
+assert.match(workerCommandsHTML(worker),/Bullet Train<small>2 turns/);
+assert(beginWorkerProject(worker,'BULLET_TRAIN','improvement',true));
+assert(advanceWorkerProject(worker));assert(!advanceWorkerProject(worker));assert.equal(railLevel(track),1);
+worker.workerProject.total=3;restoreWorkerProjects();assert.equal(worker.workerProject.total,2);assert.equal(worker.workerProject.progress,1);
+const legacy={...worker.workerProject,total:3,progress:2};
+turnNumber++;assert(advanceWorkerProject(worker));assert.equal(railLevel(track),3);
+assert.equal(getUnitMoveCost(worker,9,8),0);assert(track.hasFiberOptic);assert.equal(track.improvement,'FARM');
+track.hasBulletTrain=false;worker.workerProject=legacy;restoreWorkerProjects();
+assert(!worker.workerProject);assert.equal(railLevel(track),3);assert.equal(track.improvement,'FARM');
+console.log('PASS rail prerequisites, upgrade stages, 2 turns, old project progress, stacked improvements');
+{
+ const second={...home,id:72,name:'Alexandria',col:17,buildings:['SPACEPORT'],productionQueue:[]};
+ cities.push(second);unlockedTechs.add('SPACE_EXPLORATION');selectedUnit=null;
+ const previous=renderCityProductionGroups;
+ let catalog=[];
+ renderCityProductionGroups=(box,kind,items)=>{if(kind==='unit')catalog=items;};
+ civiRenderCityScene=()=>{};refreshCommandUI=()=>{};updateCityYieldDisplay=()=>{};
+ function satellite(city){
+  selectedCity=city;catalog=[];
+  updateBeforeNationalWonders();
+  assert(catalog.length);
+  function match(e){return e.innerHTML.includes('data-civi-unit="SPY_SATELLITE"')?e:e.children.map(match).find(Boolean);}
+  return catalog.map(x=>match(x.card)).find(Boolean);
+ }
+ assert(satellite(home).disabled);assert(!satellite(second).disabled);
+ spySatelliteCivs.add('JAPAN');assert(satellite(second));
+ second.productionQueue.push({type:'unit',key:'SPY_SATELLITE',cost:1000});
+ assert(satellite(second));godFinishProductionForCity(second);
+ assert(spySatelliteCivs.has(playerCivKey));assert(!satellite(second));assert(!satellite(home));
+ assert(basicUnitProductionProblem(second,'SPY_SATELLITE'));
+ const stored=JSON.parse(serializeSaveData(makeSaveData()));
+ spySatelliteCivs.clear();applySaveData(stored);
+ assert(!satellite(cities[1]));assert(!satellite(cities[0]));
+ renderCityProductionGroups=previous;spySatelliteCivs.clear();
+ console.log('PASS satellite cards before launch, after launch in all cities, other player and save reload');
+}
+{
+ selectedCity=cities[0];
+ const types=['FARM','MODERN_FARM','HYDROPONIC_FARM','PLANTATION','FISH_FARM','ADVANCED_FISH_FARM'];
+ const ring=getNeighbors(selectedCity.col,selectedCity.row);
+ const paint=civiDrawFarm,world=[],local=[];
+ let onWorld=true;
+ civiDrawFarm=(g,type,x,y,z)=>{
+  const result=paint(g,type,x,y,z);
+  if(result)(onWorld?world:local).push(type);
+  return result;
+ };
+ for(const [i,p] of ring.entries()){
+  const t=map[p.col][p.row];t.improvement=types[i];if(i>3)t.terrain=TERRAIN.SHALLOW_WATER;
+  t.hasRoad=t.hasFiberOptic=t.hasRailroad=t.hasBulletTrain=false;
+  drawImprovement(t,{x:100,y:100});
+ }
+ onWorld=false;renderCityTerritory(true);
+ assert.deepEqual(world,types);assert.deepEqual(local.sort(),types.slice().sort());
+ civiDrawFarm=paint;
+ console.log('PASS shared world/city renderer for six distinct farm types');
+}
+{
+ const a={...home,population:5},b={...home,id:73,name:'Rome',civKey:'ROME',col:13,population:11};
+ const unseen={...b,id:74,name:'Hidden',col:20,civKey:'ENGLAND'};
+ cities=[a,b,unseen];playerExploredHexes=new Set();playerVisibleHexes=new Set();
+ for(const p of getHexesInRange(10,8,8)){
+  const k=fogKey(p.col,p.row);playerExploredHexes.add(k);playerVisibleHexes.add(k);
+ }
+ playerExploredHexes.delete('13,9');playerVisibleHexes.delete('13,9');
+ fogRestore({format:1});fogCaptureVisible();civi8712AfterVision();
+ civiLanguage='he';richSyncAtlasControls();richMiniMap();
+ assert.equal(richAtlas.mode,'terrain');assert.equal(richAtlas.claims.size,0);
+ assert.equal(el('atlas-control').textContent,'אזורי חום');
+ richSetAtlasMode('control');assert.equal(el('atlas-control').getAttribute('aria-pressed'),'true');
+ assert.equal(richAtlas.claims.get('8,8').city.civKey,playerCivKey);
+ assert(!richAtlas.claims.has('8,10'));assert(!richAtlas.claims.has('13,9'));assert(!richAtlas.claims.has('17,8'));
+ const first=richAtlas.claims;camera.x+=7;richMiniMap();assert.equal(richAtlas.claims,first);
+ a.population=11;fogCaptureVisible();richMiniMap();
+ assert.equal(richAtlas.claims.get('8,10').city.id,a.id);
+ assert.equal(richAtlas.claims.get('10,8').city.id,a.id);assert.equal(richAtlas.claims.get('11,8').city.id,b.id);
+ assert.equal(richAtlas.claims.get('13,8').city.civKey,'ROME');
+ playerVisibleHexes.delete('13,8');civi8712AfterVision();b.civKey='JAPAN';b.population=1;
+ fogCaptureVisible();richMiniMap();
+ const hidden=richAtlas.claims.get('13,8');assert(hidden.city.fogRemembered);
+ assert.equal(hidden.city.civKey,'ROME');assert.equal(hidden.radius,3);
+ playerVisibleHexes.add('13,8');civi8712AfterVision();fogCaptureVisible();richMiniMap();
+ assert.equal(richAtlas.claims.get('13,8').city.civKey,'JAPAN');assert.equal(richAtlas.claims.get('13,8').radius,1);
+ assert(!richAtlas.claims.has('15,8'));
+ console.log('PASS control, cached redraw, growth, overlap, unknown tiles, last-known city and recapture');
+ const zoom=camera.zoom;
+ for(const size of [1,2,1]){
+  if(size!==richAtlas.size)richToggleAtlasSize();
+  assert.equal(mini.width,368*size);assert.equal(mini.height,246*size);assert.equal(camera.zoom,zoom);
+  assert.equal(el('rich-atlas').dataset.size,String(size));
+  mini.getBoundingClientRect=()=>({left:111,top:203,width:184*size,height:123*size});
+  for(const [col,row] of [[8,8],[13,8],[8,9],[0,1],[MAP_WIDTH-1,MAP_HEIGHT-1]]){
+   const p=hexToWorldPixel(col,row),{ox,oy,s}=mini._richTransform;
+   const event={clientX:111+(ox+p.x*s)/2,clientY:203+(oy+p.y*s)/2};
+   mini.listeners.pointermove(event);
+   if(col===13&&row===8)assert(el('atlas-readout').textContent.includes('Rome'));
+   mini.listeners.click(event);
+   assert(Math.abs(camera.x+p.x*zoom-canvas.width/2)<.001);
+   assert(Math.abs(camera.y+p.y*zoom-canvas.height/2)<.001);
+  }
+  mini.listeners.pointerleave();
+ }
+ assert.equal(localStorage.getItem('empireon.atlas.mode'),'control');assert.equal(localStorage.getItem('empireon.atlas.size'),'1');
+ civiLanguage='en';richSyncAtlasControls();assert.equal(el('atlas-control').textContent,'Heat map');
+ richSetAtlasMode('terrain');assert.equal(richAtlas.claims.size,0);
+ console.log('PASS minimap navigation at both sizes, camera zoom, tooltips, localization and preferences');
+}
+}

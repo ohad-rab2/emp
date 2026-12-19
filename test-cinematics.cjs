@@ -1,8 +1,8 @@
 // Offline, deterministic tests for the actual release code. No network, real timers, or game saves.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const read=file=>fs.readFileSync(path.join(__dirname,file),'utf8');
-const doc=read('EMPIREON_v87_65_Cinematics.html');
-const cinema=doc.match(/<script id="empireon-cinema-v8765">([\s\S]*?)<\/script>/)[1];
+const doc=read('EMPIREON_v87_67_Atlas.html');
+const cinema=doc.match(/<script id="empireon-cinema-v8767">([\s\S]*?)<\/script>/)[1];
 function extract(start,end){
  const from=doc.indexOf(start),to=doc.indexOf(end,from+1);
  assert(from>=0&&to>from,start);return doc.slice(from,to);
@@ -44,7 +44,7 @@ run(cinema+'\n'+extract('function cityPanoramaEra(city){','function cityPanorama
  extract('function civiQueueCityLoss(city,from,to,e){','const civiEventsResetBefore=')+
  extract('function completeCityConquest(city, unit, mode, onComplete) {','function executeDirectCombatOrMove(')+
  extract('function civiAISiegeCity(u,city){','updateVision();return true;\n}')+'updateVision();return true;\n}');
-run(doc.match(/<script id="empireon-media-v8765">([\s\S]*?)<\/script>/)[1]);
+run(doc.match(/<script id="empireon-media-v8767">([\s\S]*?)<\/script>/)[1]);
 const film=run('civiFilms');
 const city=(owner='ENGLAND')=>({id:1,name:'Ravenna',civKey:owner,col:2,row:3,population:11,buildings:['WALLS']});
 const unit=(owner='ROME',type='horseman')=>({type:{type,attack:5,domain:'land'},civKey:owner,hp:2,col:1,row:3});
