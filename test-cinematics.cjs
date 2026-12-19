@@ -1,8 +1,8 @@
 // Offline, deterministic tests for the actual release code. No network, real timers, or game saves.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const read=file=>fs.readFileSync(path.join(__dirname,file),'utf8');
-const doc=read('EMPIREON_v87_62_Cinematics.html'),bundle=read('EMPIREON_Medieval_01.js');
-const cinema=doc.match(/<script id="empireon-cinema-v8762">([\s\S]*?)<\/script>/)[1];
+const doc=read('EMPIREON_v87_63_Cinematics.html'),bundle=read('EMPIREON_Medieval_01.js');
+const cinema=doc.match(/<script id="empireon-cinema-v8763">([\s\S]*?)<\/script>/)[1];
 function extract(start,end){
  const from=doc.indexOf(start),to=doc.indexOf(end,from+1);
  assert(from>=0&&to>from,start);return doc.slice(from,to);
@@ -73,8 +73,20 @@ async function test(){
  assert(!film.play(scout,noop,true));current.onerror();assert(!nodes['ef-view'].disabled);
  assert(film.play(ancient,noop,true));last.onended();clean();
  nodes['ef-view'].onclick();assert.equal(current.src,'EMPIREON_Bronze_03.js');
- run(read('EMPIREON_Bronze_03.js'));assert.equal(nodes['ef-strip'].children.length,8);
- assert.equal(nodes['ef-form'].children[1].children[1].children.length,6);
+ run(read('EMPIREON_Bronze_03.js'));
+ const musket={era:3,walls:false,unit:'musketman',to:'ENGLAND'};
+ assert.equal(current.src,'EMPIREON_Gunpowder_04.js');assert(nodes['ef-view'].disabled);
+ assert(!film.play(musket,noop,true));current.onerror();assert(!nodes['ef-view'].disabled);
+ for(const entry of [baseOnly,ancient,scout]){assert(film.play(entry,noop,true));last.onended();clean();}
+ nodes['ef-view'].onclick();assert.equal(current.src,'EMPIREON_Gunpowder_04.js');
+ run(read('EMPIREON_Gunpowder_04.js'));assert.equal(nodes['ef-strip'].children.length,8);
+ assert.equal(nodes['ef-form'].children[0].children[1].children.length,5);
+ assert.deepEqual([...film.route(musket)],[0,31,32,33,35,36,37,7,8]);
+ for(const era of [1,2,3,4])assert.deepEqual([...film.route({...musket,era,unit:'rifleman'})],[...film.route({...musket,era})]);
+ assert.deepEqual([...film.route({...musket,era:4,walls:true,unit:'cannon'})],[0,38,13,34,35,39,40,7,8]);
+ assert.equal(film.route({...musket,era:5}),null);
+ assert.equal(film.route({...musket,era:4,unit:'tank'}),null);
+ assert.equal(nodes['ef-form'].children[1].children[1].children.length,8);
  assert.deepEqual([...film.route(scout)],[0,16,26,29,30,17,18,7,23]);
  for(const unit of ['guard','warrior'])assert.deepEqual([...film.route({...ancient,unit})],[0,16,26,27,30,17,18,7,23]);
  for(const unit of ['swordsman','pikeman','city_guard'])assert.deepEqual([...film.route({...ancient,unit})],[0,16,2,3,4,17,18,7,23]);
@@ -85,8 +97,8 @@ async function test(){
  assert.equal(nodes['ef-form'].children[2].children[1].children.length,10);
  let n=0;
  const files=new Set();
- for(const scene of ['0','1','ancient'])for(const type of ['swordsman','horseman','catapult','warrior','archer','scout'])for(const to of civs){
-  const params={era:scene==='ancient'?1:2,walls:scene==='1',unit:type,to};
+ for(const scene of ['0','1','ancient','powder','industrial'])for(const type of ['swordsman','horseman','catapult','warrior','archer','scout','musketman','cannon'])for(const to of civs){
+  const params={era:({ancient:1,powder:3,industrial:4})[scene]||2,walls:scene==='1',unit:type,to};
   assert(film.play(params,noop,true));assert(screen.open&&ctx.musicAudio.muted&&ctx.isAnimatingAction);assert.equal(last.volume,.7);
   const b=media.get(last.src);assert.equal(b.type,'video/mp4');assert(b.size>2100000);
   const buf=Buffer.from(await b.arrayBuffer());
@@ -96,8 +108,15 @@ async function test(){
   if(process.env.EMPIREON_QA_DIR)fs.writeFileSync(path.join(process.env.EMPIREON_QA_DIR,name),buf);
   files.add(require('crypto').createHash('sha256').update(buf).digest('hex'));n++;last.onended();clean();assert(media.size<=2);
  }
- assert.equal(files.size,180);assert.equal(film.save().seen.length,0);
+ assert.equal(files.size,400);assert.equal(film.save().seen.length,0);
  const fields=nodes['ef-form'].children;
+ for(const [idx,val] of [[0,'industrial'],[1,'cannon'],[2,'AMERICA']]){let select=fields[idx].children[1];select.value=val;select.onchange();}
+ nodes['ef-view'].onclick();assert(screen.open);
+ if(process.env.EMPIREON_QA_DIR){
+  const video=Buffer.from(await media.get(last.src).arrayBuffer());
+  assert.deepEqual(video,fs.readFileSync(path.join(process.env.EMPIREON_QA_DIR,'industrial-cannon-AMERICA.mp4')));
+ }
+ last.onended();clean();
  for(const [idx,val] of [[0,'walls'],[1,'catapult'],[2,'JAPAN']]){let select=fields[idx].children[1];select.value=val;select.onchange();}
  nodes['ef-view'].onclick();assert(screen.open);simulateKey('Escape');assert(gallery.open);simulateKey('Escape');assert(!gallery.open);
  const c=make();assert.equal(c.civKey,'ROME');assert.equal(c.population,5);assert(screen.open);
