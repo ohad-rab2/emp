@@ -1,8 +1,8 @@
 // Offline, deterministic tests for the actual release code. No network, real timers, or game saves.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const read=file=>fs.readFileSync(path.join(__dirname,file),'utf8');
-const doc=read('EMPIREON_v87_67_Atlas.html');
-const cinema=doc.match(/<script id="empireon-cinema-v8767">([\s\S]*?)<\/script>/)[1];
+const doc=read('EMPIREON_v87_70_Future_Conquest.html');
+const cinema=doc.match(/<script id="empireon-cinema-v8770">([\s\S]*?)<\/script>/)[1];
 function extract(start,end){
  const from=doc.indexOf(start),to=doc.indexOf(end,from+1);
  assert(from>=0&&to>from,start);return doc.slice(from,to);
@@ -44,7 +44,7 @@ run(cinema+'\n'+extract('function cityPanoramaEra(city){','function cityPanorama
  extract('function civiQueueCityLoss(city,from,to,e){','const civiEventsResetBefore=')+
  extract('function completeCityConquest(city, unit, mode, onComplete) {','function executeDirectCombatOrMove(')+
  extract('function civiAISiegeCity(u,city){','updateVision();return true;\n}')+'updateVision();return true;\n}');
-run(doc.match(/<script id="empireon-media-v8767">([\s\S]*?)<\/script>/)[1]);
+run(doc.match(/<script id="empireon-media-v8770">([\s\S]*?)<\/script>/)[1]);
 const film=run('civiFilms');
 const city=(owner='ENGLAND')=>({id:1,name:'Ravenna',civKey:owner,col:2,row:3,population:11,buildings:['WALLS']});
 const unit=(owner='ROME',type='horseman')=>({type:{type,attack:5,domain:'land'},civKey:owner,hp:2,col:1,row:3});
@@ -73,16 +73,18 @@ async function test(){
  assert.equal(nodes['ef-form'].children[0].children[1].children.length,7);
  assert.equal(nodes['ef-form'].children[1].children[1].children.length,14);
  assert.equal(nodes['ef-strip'].children.length,8);
- assert(nodes['ef-status'].textContent.includes('הקרובים'));
+ assert(nodes['ef-status'].textContent.includes('8.875'));
+ assert.equal(nodes['ef-form'].children[0].children[1].value,'future');
+ assert.equal(nodes['ef-form'].children[1].children[1].value,'tank');
  const ancient={era:1,unit:'catapult',to:'ASSYRIA',walls:false},scout={...ancient,unit:'scout'};
  const musket={era:3,walls:false,unit:'musketman',to:'ENGLAND'};
  assert.deepEqual([...film.route(musket)],[0,31,32,33,35,36,37,7,8]);
  for(const era of [1,2,3,4])assert.deepEqual([...film.route({...musket,era,unit:'rifleman'})],[...film.route({...musket,era})]);
  assert.deepEqual([...film.route({...musket,era:4,walls:true,unit:'cannon'})],[0,38,13,34,35,39,40,7,8]);
- assert.deepEqual([...film.route({...musket,era:5})],[0,38,32,33,35,39,40,7,8]);
- assert.deepEqual([...film.route({...musket,era:4,unit:'tank'})],[0,38,13,34,35,39,40,7,8]);
- assert.deepEqual([...film.route({...musket,era:2,walls:true,unit:'tank'})],[0,1,13,34,35,5,6,7,8]);
- assert.deepEqual([...film.route({...musket,era:6,unit:'new_ground_unit'})],[0,38,32,33,35,39,40,7,8]);
+ assert.deepEqual([...film.route({...musket,era:5})],[0,41,32,33,35,45,46,7,8]);
+ assert.deepEqual([...film.route({...musket,era:4,unit:'tank'})],[0,38,42,43,44,39,40,7,8]);
+ assert.deepEqual([...film.route({...musket,era:2,walls:true,unit:'tank'})],[0,1,42,43,44,5,6,7,8]);
+ assert.deepEqual([...film.route({...musket,era:6,unit:'new_ground_unit'})],[0,50,32,33,35,51,52,7,8]);
  assert.deepEqual([...film.route(scout)],[0,16,26,29,30,17,18,7,23]);
  for(const unit of ['guard','warrior'])assert.deepEqual([...film.route({...ancient,unit})],[0,16,26,27,30,17,18,7,23]);
  for(const unit of ['swordsman','pikeman','city_guard'])assert.deepEqual([...film.route({...ancient,unit})],[0,16,2,3,4,17,18,7,23]);
@@ -94,9 +96,9 @@ async function test(){
  const flags=[8,9,15,19,20,21,22,23,24,25];
  const types={warrior:[26,27,30],guard:[26,27,30],scout:[26,29,30],archer:[26,28,30],
  swordsman:[2,3,4],city_guard:[2,3,4],pikeman:[2,3,4],horseman:[11,12,4],catapult:[13,14,4],
- musketman:[32,33,35],rifleman:[32,33,35],cannon:[13,34,35],infantry:[32,33,35],
- mechanized_infantry:[32,33,35],tank:[13,34,35],light_tank:[13,34,35],heavy_artillery:[13,34,35],modern_artillery:[13,34,35]};
- const settings=[null,[16,17,18],[10,5,6],[31,36,37],[38,39,40],[38,39,40],[38,39,40]];
+ musketman:[32,33,35],rifleman:[32,33,35],cannon:[13,34,35],infantry:[47,48,44],
+ mechanized_infantry:[47,48,44],tank:[42,43,44],light_tank:[42,43,44],heavy_artillery:[49,48,44],modern_artillery:[42,43,44]};
+ const settings=[null,[16,17,18],[10,5,6],[31,36,37],[38,39,40],[41,45,46],[50,51,52]];
  let routes=0;
  for(let era=1;era<=6;era++)for(const walls of [true,false])for(const [unit,shots] of Object.entries(types))for(const [i,to] of civs.entries()){
   const [city,army,fire]=settings[era];
@@ -107,8 +109,8 @@ async function test(){
  assert.equal(routes,2160);
  let n=0;
  const files=new Set();
- for(const scene of ['0','1','ancient','powder','industrial'])for(const type of ['swordsman','horseman','catapult','warrior','archer','scout','musketman','cannon'])for(const to of civs){
-  const params={era:({ancient:1,powder:3,industrial:4})[scene]||2,walls:scene==='1',unit:type,to};
+ for(const scene of ['0','1','ancient','powder','industrial','modern','future'])for(const type of ['swordsman','horseman','catapult','warrior','archer','scout','musketman','cannon','tank','infantry','heavy_artillery'])for(const to of civs){
+  const params={era:({ancient:1,powder:3,industrial:4,modern:5,future:6})[scene]||2,walls:scene==='1',unit:type,to};
   assert(film.play(params,noop,true));assert(screen.open&&ctx.musicAudio.muted&&ctx.isAnimatingAction);assert.equal(last.volume,.7);
   const b=media.get(last.src);assert.equal(b.type,'video/mp4');assert(b.size>2100000);
   const buf=Buffer.from(await b.arrayBuffer());
@@ -118,7 +120,7 @@ async function test(){
   if(process.env.EMPIREON_QA_DIR)fs.writeFileSync(path.join(process.env.EMPIREON_QA_DIR,name),buf);
   files.add(require('crypto').createHash('sha256').update(buf).digest('hex'));n++;last.onended();clean();assert(media.size<=2);
  }
- assert.equal(files.size,400);assert(!('seen' in film.save()));
+ assert.equal(files.size,770);assert(!('seen' in film.save()));
  const fields=nodes['ef-form'].children;
  for(const [idx,val] of [[0,'industrial'],[1,'cannon'],[2,'AMERICA']]){let select=fields[idx].children[1];select.value=val;select.onchange();}
  nodes['ef-view'].onclick();assert(screen.open);
@@ -151,6 +153,10 @@ async function test(){
  make('capture',unit('ROME','tank'));assert(screen.open);last.onended();clean();assert.equal(gains,5);
  const tankSave=JSON.parse(JSON.stringify(film.save()));assert.equal(tankSave.entries.at(-1).unit,'tank');
  film.reset();film.restore(tankSave);film.open();
+ const exact=nodes['ef-log'].children[0].children[1];assert.equal(exact.textContent,'צפייה');
+ exact.onclick();assert(screen.open);last.onended();gallery.close();clean();assert.equal(gains,5);
+ const olderSave=JSON.parse(JSON.stringify(tankSave));olderSave.entries.at(-1).unit='new_ground_unit';
+ film.reset();film.restore(olderSave);film.open();
  const closest=nodes['ef-log'].children[0].children[1];assert(closest.textContent.includes('הקרובה'));
  closest.onclick();assert(screen.open);last.onended();gallery.close();clean();assert.equal(gains,5);
  let finished=0;playMode='policy';assert(film.play(tankSave.entries.at(-1),()=>finished++));
@@ -159,7 +165,7 @@ async function test(){
  assert.equal(film.route({era:2,to:'UNKNOWN',unit:'swordsman'}),null);
  assert.deepEqual([...film.route({era:1,to:'AMERICA',unit:'archer'})],[0,16,26,28,30,17,18,7,19]);
  assert.deepEqual([...film.route({era:2,to:'AMERICA',unit:'swordsman',walls:true})],[0,1,2,3,4,5,6,7,19]);
- assert.deepEqual([...film.route({era:6,to:'ENGLAND',unit:'horseman'})],[0,38,11,12,4,39,40,7,8]);
+ assert.deepEqual([...film.route({era:6,to:'ENGLAND',unit:'horseman'})],[0,50,11,12,4,51,52,7,8]);
  reduce=true;make();clean();assert.equal(gains,6);reduce=false;
  playMode='deny';make();await new Promise(r=>setImmediate(r));clean();assert.equal(gains,7);
  playMode='wait';make();for(const fn of [...pending])fn();clean();assert.equal(gains,8);
@@ -180,7 +186,9 @@ async function test(){
  // A single corrupt soldier clip must not replace the city, flag, wheel or officer.
  run("const bank=empireonFilmSource(); bank.raw[34]='invalid';bank.raw[1]=null;empireonFilmSource=()=>bank;");
  setting('all');assert.deepEqual([...film.route({...musket,era:2,walls:true})],[0,10,32,33,35,5,6,7,8]);
- assert.deepEqual([...film.route({...musket,unit:'tank'})],[0,31,13,14,35,36,37,7,8]);
+ assert.deepEqual([...film.route({...musket,unit:'cannon'})],[0,31,13,14,35,36,37,7,8]);
+ assert(film.play({...musket,unit:'cannon'},noop));last.onended();clean();
+ assert.deepEqual([...film.route({...musket,unit:'tank'})],[0,31,42,43,44,36,37,7,8]);
  assert(film.play({...musket,unit:'tank'},noop));last.onended();clean();
  setting('off');assert.equal(media.size,0);
  film.reset();film.restore({entries:[{},null,1],seen:[undefined,'bad']});assert.equal(film.save().entries.length,0);
