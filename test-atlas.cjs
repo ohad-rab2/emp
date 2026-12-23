@@ -1,6 +1,6 @@
 // Node.js 24. Offline gameplay tests with simulated browser APIs.
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
-const page=fs.readFileSync(require('path').join(__dirname,'EMPIREON_v87_71_Smooth_Play.html'),'utf8');
+const page=fs.readFileSync(require('path').join(__dirname,'EMPIREON_v87_72_Cylindrical_World.html'),'utf8');
 const ids=new Map(),events={},noop=()=>{},storage=new Map(),win={};
 const canvas=new Proxy({measureText:()=>({width:70}),createLinearGradient:()=>({addColorStop:noop}),createRadialGradient:()=>({addColorStop:noop}),getImageData:()=>({data:[]})},{get:(t,k)=>k in t?t[k]:noop});
 class E{
@@ -153,3 +153,95 @@ console.log('PASS rail prerequisites, upgrade stages, 2 turns, old project progr
  console.log('PASS minimap navigation at both sizes, camera zoom, tooltips, localization and preferences');
 }
 }
+
+// No external data. Exercise the same movement and save functions used in the game.
+if(!process.exitCode){
+ assert.match(page,/option value="islands" selected/);
+ assert.match(page,/option value="cylinder" selected/);
+ run('('+cylinderChecks.toString()+')()','cylinder-checks');
+}
+function cylinderChecks(){
+ const opt=(key,v)=>document.getElementById('cfg-'+key).value=v;
+ const start=(topology,style='islands',water=60)=>{
+  opt('topology',topology);opt('mapstyle',style);opt('water',String(water));opt('mapsize','small');opt('rivals','3');
+  freshWorldSeed=()=>193173;startNewGameFromConfig(false);assert.equal(mapTopology,topology);assert.equal(mapStyle,style);
+ };
+ start('flat');
+ const w=MAP_WIDTH,h=MAP_HEIGHT;
+ const west={col:0,row:1},east={col:w-1,row:1};
+ assert(!getNeighbors(0,1).some(q=>q.col===east.col));
+ assert.equal(worldHexDistance(west,east),w-1);
+ const legacy=JSON.parse(serializeSaveData(makeSaveData()));
+ delete legacy.mapTopology;delete legacy.mapGeneration.topology;
+ start('cylinder');
+ assert.equal(mapGeneration.waterPercent,60);
+ assert.equal(map.flat().filter(isSeaTerrain).length,Math.round(w*(h-2)*.6));
+ for(const c of map)for(const r of [0,h-1]){
+  assert.equal(c[r].terrain.id,TERRAIN.MOUNTAIN.id);assert(!c[r].resource&&!c[r].hasRiver);
+  assert(isSeaTerrain(c[r===0?1:h-2]));
+ }
+ for(const origin of [west,east,{col:w-1,row:2},{col:0,row:h-1},{col:0,row:0}]){
+  const {col,row}=origin;
+  const seen=new Set([fogKey(col,row)]),queue=[{col,row,n:0}];
+  for(const p of queue){
+   assert.equal(worldHexDistance(origin,p),p.n);
+   const near=getNeighbors(p.col,p.row);
+   assert.equal(near.length,(p.row===0||p.row===h-1)?4:6);
+   for(const q of near){
+    assert(isValidHex(q.col,q.row));const id=fogKey(q.col,q.row);
+    if(!seen.has(id)){seen.add(id);queue.push({...q,n:p.n+1});}
+   }
+  }
+  assert.equal(seen.size,w*h);
+  const inRange=getHexesInRange(col,row,5);
+  assert.equal(inRange.length,queue.filter(p=>p.n<=5).length);
+  assert.equal(inRange.length,new Set(inRange.map(p=>fogKey(p.col,p.row))).size);
+ }
+ assert.equal(civiKeyboardNeighbor(west,3).col,east.col);
+ assert.equal(civiKeyboardNeighbor(east,0).col,west.col);
+ assert(!civiKeyboardNeighbor({col:0,row:0},1));
+ assert.equal(worldHexDistance(west,east),1);
+ assert.equal(flightHexLine(east,{col:1,row:1}).map(p=>p.col).join(','),[w-1,0,1].join(','));
+ const vessel={...units[0],...east,id:334402,type:UNITS.WARSHIP,status:'active',movesLeft:8,hp:35};
+ units.push(vessel);unlockedTechs.add('NAVIGATION');unlockedTechs.add('MOUNTAIN_ENGINEERING');
+ assert(!workerCanOccupySite(units[0],map[0][0]));
+ assert(!canUnitEnterTile(vessel,0,0));
+ for(const r of [1,h-2])for(const dir of [1,-1]){
+  vessel.row=r;vessel.col=0;
+  for(let i=0;i<w;i++){
+   const dest=(vessel.col+dir+w)%w;
+   const path=findMovementPath(vessel,dest,r);
+   assert.equal(path.length,1);assert.equal(path[0].col,dest);assert.equal(path[0].row,r);
+   vessel.col=dest;
+  }
+  assert.equal(vessel.col,0);
+ }
+ vessel.col=w-1;vessel.row=1;updateVision();
+ assert(playerVisibleHexes.has('0,1'));
+ const route=findOptimalPath(vessel,2,1,true);
+ assert.equal(route.length,3);
+ assert.equal(civiOrderReach(vessel).get('0,1').path.length,1);
+ const pos=civi8711WorldPoint({from:east,path:[west]},.5);
+ assert(Math.abs(pos.x-hexToWorldPixel(east.col,1).x-HEX_WIDTH/2)<.001);
+ for(const zoom of [.2,.825,1.5]){
+  camera.zoom=zoom;camera.x=20;camera.y=20;
+  for(const v of [west,east])for(const k of [-4,-1,0,1,3]){
+   const q=civiRawPixel(v.col+k*w,v.row),p=pixelToHex(q.x,q.y);
+   assert.equal(p.col,v.col);assert.equal(p.row,v.row);
+  }
+ }
+ vessel.plannedRoute=route;
+ const save=JSON.parse(serializeSaveData(makeSaveData()));assert.equal(save.mapTopology,'cylinder');
+ applySaveData(legacy);
+ assert.equal(mapTopology,'flat');assert.equal(getHexesInRange(0,1,1).length,4);
+ assert.equal(worldHexDistance(west,east),w-1);
+ applySaveData(save);assert.equal(mapTopology,'cylinder');
+ assert.equal(getHexesInRange(0,1,1).length,7);
+ assert.equal(units.find(u=>u.id===vessel.id).plannedRoute.length,3);
+ assert.equal(map[0][0].terrain.id,TERRAIN.MOUNTAIN.id);
+ start('cylinder','continent',30);assert(civiPolar(0));assert.equal(worldHexDistance(west,east),1);
+ start('flat','islands',90);assert(!civiPolar(0));assert.equal(worldHexDistance(west,east),w-1);
+ assert.equal(map.flat().filter(isSeaTerrain).length,Math.round(w*h*.9));
+ console.log('PASS cylinder, flat, polar lanes, both directions, distances, wrapped vision, keyboard, flight, projection and legacy save fallback');
+}
+

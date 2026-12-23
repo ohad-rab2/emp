@@ -1,8 +1,8 @@
 // Offline, deterministic tests for the actual release code. No network, real timers, or game saves.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const read=file=>fs.readFileSync(path.join(__dirname,file),'utf8');
-const doc=read('EMPIREON_v87_71_Smooth_Play.html');
-const cinema=doc.match(/<script id="empireon-cinema-v8771">([\s\S]*?)<\/script>/)[1];
+const doc=read('EMPIREON_v87_72_Cylindrical_World.html');
+const cinema=doc.match(/<script id="empireon-cinema-v8772">([\s\S]*?)<\/script>/)[1];
 function extract(start,end){
  const from=doc.indexOf(start),to=doc.indexOf(end,from+1);
  assert(from>=0&&to>from,start);return doc.slice(from,to);
@@ -39,12 +39,12 @@ ctx=vm.createContext({console,performance,window:win,document,Blob,atob,Image:cl
  worldHexDistance:()=>1,aiCivilizations:[],isTechResearchable:()=>false,recordIncomingCityAttack:noop,awardUnitExperience:noop,civiCityScenes:[]});
 assert(doc.includes('captureJournal:civiFilms.save()')&&doc.includes('civiFilms.restore(data.captureJournal)'));
 assert.equal(doc.match(/onclick="civiFilms.open\(\)"/g).length,2);
-run(cinema+'\n'+extract('function cityPanoramaEra(city){','function cityPanoramaLayout(')+
+run(extract("let mapTopology='flat';","function civiNearColumn(")+cinema+'\n'+extract('function cityPanoramaEra(city){','function cityPanoramaLayout(')+
  doc.match(/function getHumanTurnOrder\(\) \{[^\n]+/)[0]+'\n'+
  extract('function civiQueueCityLoss(city,from,to,e){','const civiEventsResetBefore=')+
  extract('function completeCityConquest(city, unit, mode, onComplete) {','function executeDirectCombatOrMove(')+
  extract('function civiAISiegeCity(u,city){','updateVision();return true;\n}')+'updateVision();return true;\n}');
-run(doc.match(/<script id="empireon-media-v8771">([\s\S]*?)<\/script>/)[1]);
+run(doc.match(/<script id="empireon-media-v8772">([\s\S]*?)<\/script>/)[1]);
 const film=run('civiFilms');
 const city=(owner='ENGLAND')=>({id:1,name:'Ravenna',civKey:owner,col:2,row:3,population:11,buildings:['WALLS']});
 const unit=(owner='ROME',type='horseman')=>({type:{type,attack:5,domain:'land'},civKey:owner,hp:2,col:1,row:3});
