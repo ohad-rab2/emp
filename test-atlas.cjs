@@ -1,6 +1,6 @@
 // Node.js 24. Offline gameplay tests with simulated browser APIs.
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
-const page=fs.readFileSync(require('path').join(__dirname,'EMPIREON_v87_72_Cylindrical_World.html'),'utf8');
+const page=fs.readFileSync(require('path').join(__dirname,'EMPIREON_v87_74_Missile_Progression.html'),'utf8');
 const ids=new Map(),events={},noop=()=>{},storage=new Map(),win={};
 const canvas=new Proxy({measureText:()=>({width:70}),createLinearGradient:()=>({addColorStop:noop}),createRadialGradient:()=>({addColorStop:noop}),getImageData:()=>({data:[]})},{get:(t,k)=>k in t?t[k]:noop});
 class E{
@@ -245,3 +245,73 @@ function cylinderChecks(){
  console.log('PASS cylinder, flat, polar lanes, both directions, distances, wrapped vision, keyboard, flight, projection and legacy save fallback');
 }
 
+
+// V87.73. Validate the physical terrain independently of the generator's counters.
+if(!process.exitCode)run('('+coastChecks.toString()+')()','natural-coast-checks');
+function coastChecks(){
+ const option=(key,v)=>document.getElementById('cfg-'+key).value=String(v);
+ option('topology','cylinder');option('mapsize','medium');option('water',60);option('mapstyle','islands');
+ freshWorldSeed=()=>164944;
+ startNewGameFromConfig(false);
+ assert.equal(mapGeneration.islandCount,6);
+ assert.equal(map.flat().filter(isSeaTerrain).length,2040);
+ assert.equal(mapGeneration.lakeCount,2);
+ const fingerprint=()=>map.map(c=>c.map(t=>t.terrain.id).join('')).join('|');
+ const before=fingerprint(),save=JSON.parse(serializeSaveData(makeSaveData()));
+ startNewGameFromConfig(false);assert.equal(fingerprint(),before);
+ applySaveData(save);assert.equal(fingerprint(),before);assert.equal(mapGeneration.lakeCount,2);
+ // A historical one-cell strait must stay visibly open all along its centreline.
+ for(const row of [1,MAP_HEIGHT-2]){
+  const samples=[];
+  for(let c=-4;c<=MAP_WIDTH+4;c++)for(let r=0;r<MAP_HEIGHT;r++)if(Math.abs(r-row)<=3){
+   samples.push({...hexToWorldPixel(c,r),land:r!==row});
+  }
+  const zero=hexToWorldPixel(0,row);
+  for(let x=zero.x;x<zero.x+civiWorldSpan();x+=4)assert(civi8723Field(x,zero.y,samples)<0);
+ }
+ let checks=0,lakes=0,seams=0;
+ for(const shape of ['flat','cylinder'])for(const size of ['small','medium','large','huge'])for(const pct of [40,60,90]){
+  mapTopology=shape;
+  [MAP_WIDTH,MAP_HEIGHT]=worldDimensions(size);
+  worldSeed=164944+pct;worldRandomIndex=0;
+  const w=MAP_WIDTH,h=MAP_HEIGHT,wrap=civiCylindrical(),count=pct===40?10:pct===60?4:7;
+  const playable=w*(h-(wrap?2:0)),target=playable-Math.round(playable*pct/100);
+  const {owner:a,lakeTiles,lakeCount}=civiLandMask(count,target);
+  const near=i=>civiNeighborView(i%w,Math.floor(i/w)).map(p=>p.row*w+p.col);
+  const groups=[],seas=[],visited=new Uint8Array(w*h);
+  for(let i=0;i<a.length;i++){
+   if(wrap&&(i<3*w||i>=(h-3)*w))assert.equal(a[i],0);
+   if(wrap&&i%w===0&&a[i]&&a[i+w-1])seams++;
+   if(visited[i])continue;
+   const q=[i];visited[i]=1;
+   for(const j of q)for(const k of near(j)){
+    if(!visited[k]&&Boolean(a[k])===Boolean(a[j])){visited[k]=1;q.push(k);}
+   }
+   (a[i]?groups:seas).push(q);
+  }
+  assert.equal(groups.length,count);
+  assert.equal(groups.reduce((s,g)=>s+g.length,0),target);
+  assert.equal(seas.length,1+lakeCount);
+  const ocean=new Set(seas.shift());
+  assert.equal(seas.reduce((s,g)=>s+g.length,0),lakeTiles);
+  for(const sea of seas){
+   assert(sea.length>=5&&sea.length<=10);
+   for(const i of sea)for(const j of near(i))for(const k of near(j))assert(!ocean.has(k));
+   const id=a[sea.flatMap(near).find(i=>a[i])];
+   assert(groups.some(g=>a[g[0]]===id&&g.length>=310));
+   lakes++;
+  }
+  // A run as long as a side of the old bounding rectangles is a regression.
+  for(let r=2;r<h-2;r++)for(const delta of [-w,w]){
+   let length=0;
+   for(let j=0;j<w;j++){
+    const i=j+r*w;
+    length=a[i]&&!a[i+delta]?length+1:0;
+    assert(length<18);
+   }
+  }
+  checks++;
+ }
+ assert(seams>0&&lakes>0);
+ console.log('PASS',checks,'seeded coastline fixtures, polar lanes, connected islands, inland lakes, repeatability and saved terrain');
+}
