@@ -336,6 +336,26 @@
     });
     return autoWrite;
   }
+  // Save an exact new checkpoint for a version handoff and verify its server revision.
+  // A resolved ordinary checkpoint alone does not prove success (it can queue a retry).
+  async function saveForUpgrade(){
+    if(!gameStarted || manualWriting || (typeof empireonTutorial !== 'undefined' && empireonTutorial)) return null;
+    try{
+      const row=record(snapshot(),0);
+      queued=encodeRecord(row);
+      if(autoWrite)await autoWrite;
+      if(queued)await flushAuto();
+      if(manualWriting||hasPendingAutosave()||failureReported)return null;
+      const rows=await database('?slot=eq.0&select=id,revision');
+      return rows.length===1&&rows[0].revision===row.revision?row.revision:null;
+    }catch(error){reportAutosaveFailure(error);return null;}
+  }
+  async function resumeUpgrade(revision){
+    if(typeof revision!=='string'||!/^[-0-9a-f]{36}$/i.test(revision))throw changed();
+    const rows=await database('?slot=eq.0&revision=eq.'+revision+'&select=state,schema_version,revision');
+    if(rows?.length!==1||rows[0].revision!==revision||rows[0].schema_version!==1)throw changed();
+    const state=await decodeState(rows[0].state);validate(state);applySaveData(state);
+  }
   // Network recovery retries an existing snapshot, without taking a new one.
   window.addEventListener('online',flushAuto);
 
@@ -534,6 +554,6 @@
     row.id=[hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20,32)].join('-');
     await database('?on_conflict=id',{method:'POST',body:await encodeRecord(row),prefer:'resolution=ignore-duplicates,return=minimal',timeout:saveTimeout});
   }
-  window.empireonSaves={menu, close, checkpoint};
+  window.empireonSaves={menu, close, checkpoint, saveForUpgrade, resumeUpgrade};
   window.empireonReports={submit: submitBugReport};
 })();

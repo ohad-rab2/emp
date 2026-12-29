@@ -1,7 +1,7 @@
 // Offline, deterministic tests for the actual release code. No network, real timers, or game saves.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const read=file=>fs.readFileSync(path.join(__dirname,file),'utf8');
-const doc=read('EMPIREON_v87_74_Missile_Progression.html');
+const doc=read('EMPIREON_v87_77_Auto_Update.html');
 const cinema=doc.match(/<script id="empireon-cinema-v8773">([\s\S]*?)<\/script>/)[1];
 function extract(start,end){
  const from=doc.indexOf(start),to=doc.indexOf(end,from+1);
@@ -64,6 +64,27 @@ async function test(){
  assert.equal(defaults[playbackKey],'all','migrate first-only preference');
  // Automatic capture must also succeed before any idle preload or cache warmup.
  make('capture',unit('ROME','tank'));assert(screen.open);assert(!disable.hidden);
+ // A modern attacker conquers a medieval city; the ACTUAL played bytes must use
+ // the defender's old walls, retreat and burning rooftops, even after ownership changes.
+ const mixed=film.save().entries.at(-1);
+ assert.equal(mixed.from,'ENGLAND');assert.equal(mixed.to,'ROME');assert.equal(mixed.era,2);assert.equal(mixed.unit,'tank');
+ assert.equal(ctx.cities[0].civKey,'ROME');
+ assert.deepEqual([...film.route(mixed)],[0,1,42,43,44,5,6,7,15]);
+ const expected=Buffer.concat([0,1,42,43,44,5,6,7,15].map(i=>Buffer.from(run('empireonFilmSource().raw['+i+']'),'base64')));
+ assert.deepEqual(Buffer.from(await media.get(last.src).arrayBuffer()),expected);
+ assert(nodes['ef-caption'].textContent.includes('ימי הביניים'));
+ for(const era of [1,2,3,4,5,6]){
+  const savedTech=ctx.getCivilizationTechSet;
+  ctx.TECHNOLOGIES.QA={era};
+  ctx.getCivilizationTechSet=key=>new Set([key==='ENGLAND'?'QA':'STEAM']);
+  const c=city(),u=unit('ROME','tank'),ev=film.snapshot(c,u);
+  c.civKey='ROME';
+  assert.equal(ev.era,era);assert.equal(ev.unit,'tank');
+  const defenderShots=[[16,17,18],[1,5,6],[31,36,37],[38,39,40],[41,45,46],[50,51,52]][era-1];
+  assert.deepEqual([film.route(ev)[1],film.route(ev)[5],film.route(ev)[6]],defenderShots);
+  ctx.getCivilizationTechSet=savedTech;
+ }
+
  assert.equal(disable.textContent,'אל תציג יותר סרטוני כיבוש');assert.equal(skip.textContent,'דילוג');
  skip.onclick();clean();assert.equal(gains,1);assert.equal(defaults[playbackKey],'all');
  film.reset();events.load();film.preload();
@@ -204,6 +225,11 @@ async function test(){
  assert.deepEqual([...film.route({...musket,unit:'tank'})],[0,31,42,43,44,36,37,7,8]);
  assert(film.play({...musket,unit:'tank'},noop));last.onended();clean();
  setting('off');assert.equal(media.size,0);assert.equal(film.inspect().fragments,0);
+ // If medieval fire footage is missing, select a coherent nearby era rather than mixing eras.
+ run("bank.raw[6]=null;");
+ setting('all');
+ assert.deepEqual([...film.route({...musket,era:2,walls:true,unit:'tank'})],[0,16,42,43,44,17,18,7,8]);
+ setting('off');
  film.reset();film.restore({entries:[{},null,1],seen:[undefined,'bad']});assert.equal(film.save().entries.length,0);
  // Boot a new player with each selection from browser storage. Do not reuse in-memory mode.
  const reload=()=>run('(()=>{'+cinema+';return civiFilms;})()');

@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
 const {webcrypto} = require('node:crypto');
-const page=fs.readFileSync(path.join(__dirname,'EMPIREON_v87_74_Missile_Progression.html'),'utf8');
+const page=fs.readFileSync(path.join(__dirname,'EMPIREON_v87_77_Auto_Update.html'),'utf8');
 const code=fs.readFileSync(path.join(__dirname,'cloud.js'),'utf8');
 const version=page.match(/const CIVI_VERSION='([^']+)'/)[1];
 
@@ -310,6 +310,14 @@ if(process.argv.includes('--worker')){
     else assert(replies>5 && sent===replies);
     console.log('Encoder messages',sent,'replies',replies);
   }
+  context.gameStarted=true;state.turnNumber=77;
+  const revision=await ui.saveForUpgrade();assert(revision);assert.equal(auto()[0].revision,revision);
+  assert.equal(auto()[0].turn_number,77);loaded=null;
+  await ui.resumeUpgrade(revision);assert.equal(loaded.turnNumber,77);
+  await assert.rejects(ui.resumeUpgrade(webcrypto.randomUUID()));
+  offline=true;state.turnNumber=78;assert.equal(await ui.saveForUpgrade(),null);offline=false;
+  await browserEvents.get('online')();assert.equal(auto()[0].turn_number,78);
+  console.log('PASS: handoff saves and loads the exact verified revision; failed saves do not authorize navigation.');
   console.log('PASS: all embedded scripts parse; real menu and autosave entry points, anonymous sign-in, 5 slots, reload, overwrite conflict, deletion, offline failure/retry, legacy import without duplicates; no browser game-state writes.');
   console.log('PASS: loading never creates autosaves. Queued checkpoints preserve their game state, and online recovery retries the same snapshot.');
   console.log('PASS: bug reports use the save session and insert only, with database defaults and recovery from a failed request.');
