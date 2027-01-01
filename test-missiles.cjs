@@ -1,6 +1,6 @@
 // Offline game-engine tests with simulated browser APIs. Run with Node.js 24.
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
-const page=fs.readFileSync(require('path').join(__dirname,'EMPIREON_v87_77_Auto_Update.html'),'utf8');
+const page=fs.readFileSync(require('path').join(__dirname,'EMPIREON_v87_78_Missile_Base_Panel.html'),'utf8');
 const ids=new Map(),events={},noop=()=>{},storage=new Map(),win={};
 const canvas=new Proxy({measureText:()=>({width:70}),createLinearGradient:()=>({addColorStop:noop}),createRadialGradient:()=>({addColorStop:noop}),getImageData:()=>({data:[]})},{get:(t,k)=>k in t?t[k]:noop});
 class E{
@@ -62,5 +62,34 @@ canvas.listeners.click({clientX:ox+pt.x*scale,clientY:oy+pt.y*scale});assert(!co
 canvas.listeners.click({clientX:-100,clientY:-100});assert(confirm.disabled);
 canvas.listeners.click({clientX:ox+pt.x*scale,clientY:oy+pt.y*scale});assert(!confirm.disabled);
 confirm.onclick();assert.equal(chosen.col,target.col);assert.equal(chosen.row,target.row);assert(!dialog.open);
+
+// The physical base itself can now be clicked, even when no missile is stationed.
+Object.assign(base,{terrain:TERRAIN.PLAINS,improvement:'MISSILE_BASE',missileBaseOwner:own});
+playerVisibleHexes.add(fogKey(base.col,base.row));playerExploredHexes.add(fogKey(base.col,base.row));
+units=units.filter(u=>u!==m);nuclearHistory=[];
+assert.equal(civiMissileBaseInfo(base).missiles.length,0);assert(civiMissileBaseInfo(base).active);
+assert(civiInspectMissileBase(base));
+assert(document.getElementById('terrain-info-title').textContent.includes('Missile Base'));
+let panel=document.getElementById('terrain-info-improvement');
+assert(panel.children.some(el=>el.textContent.includes('No missiles stationed')));
+units.push(m);
+assert.equal(civiMissileBaseInfo(base).missiles.length,1);
+assert(civiInspectMissileBase(base));
+let choose=panel.children.find(el=>el.textContent.includes('Select target'));
+assert(choose&&!choose.disabled);
+let launchId=null;selectUnitForOrders=()=>true;window.civiFutureLaunchICBM=id=>launchId=id;
+choose.onclick();assert.equal(launchId,m.id);
+nuclearHistory=[{kind:'icbm',turn:turnNumber,civKey:own}];
+assert(civiInspectMissileBase(base));assert(panel.children.find(el=>el.textContent.includes('Select target')).disabled);
+nuclearHistory=[];
+base.missileBaseOwner=enemy;assert(civiInspectMissileBase(base));assert(!panel.children.some(el=>el.textContent.includes('Select target')));
+base.missileBaseOwner=own;civiFutureOwnedMissileBases=()=>[];
+assert(civiInspectMissileBase(base));assert(panel.children.find(el=>el.textContent.includes('Select target')).disabled);
+civiFutureOwnedMissileBases=()=>[base];
+isMovingMode=isRangedAttackMode=isNuclearLaunchMode=isDisembarkMode=false;mapOrderMode=null;
+isAnimatingAction=false;pixelToHex=()=>({col:base.col,row:base.row});civiRequestMapPaint=()=>{};
+handleCanvasClick(0,0);assert(document.getElementById('terrain-info-title').textContent.includes('Missile Base'));assert.equal(selectedUnit,null);
+assert.match(IMPROVEMENTS.MISSILE_BASE.desc,/Work: 5 turns/);assert(!IMPROVEMENTS.MISSILE_BASE.desc.includes('7 turns'));
+console.log('PASS empty base, missile selection, launch controls, used launch limit, foreign/inactive base, actual map click, construction time');
 console.log('PASS conventional damage, intact improvements, no fallout, separate effects, interception, visibility, map target click and explicit confirmation');
 }
