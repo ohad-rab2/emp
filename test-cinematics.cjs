@@ -1,7 +1,7 @@
 // Offline, deterministic tests for the actual release code. No network, real timers, or game saves.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const read=file=>fs.readFileSync(path.join(__dirname,file),'utf8');
-const doc=read('EMPIREON_v87_78_Missile_Base_Panel.html');
+const doc=read('EMPIREON_v87_79_Grouped_Missile_Base.html');
 const cinema=doc.match(/<script id="empireon-cinema-v8773">([\s\S]*?)<\/script>/)[1];
 function extract(start,end){
  const from=doc.indexOf(start),to=doc.indexOf(end,from+1);

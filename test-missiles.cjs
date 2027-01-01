@@ -1,6 +1,6 @@
 // Offline game-engine tests with simulated browser APIs. Run with Node.js 24.
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
-const page=fs.readFileSync(require('path').join(__dirname,'EMPIREON_v87_78_Missile_Base_Panel.html'),'utf8');
+const page=fs.readFileSync(require('path').join(__dirname,'EMPIREON_v87_79_Grouped_Missile_Base.html'),'utf8');
 const ids=new Map(),events={},noop=()=>{},storage=new Map(),win={};
 const canvas=new Proxy({measureText:()=>({width:70}),createLinearGradient:()=>({addColorStop:noop}),createRadialGradient:()=>({addColorStop:noop}),getImageData:()=>({data:[]})},{get:(t,k)=>k in t?t[k]:noop});
 class E{
@@ -71,25 +71,50 @@ assert.equal(civiMissileBaseInfo(base).missiles.length,0);assert(civiMissileBase
 assert(civiInspectMissileBase(base));
 assert(document.getElementById('terrain-info-title').textContent.includes('Missile Base'));
 let panel=document.getElementById('terrain-info-improvement');
+const groups=()=>panel.children.filter(el=>el.dataset.missileType);
+const group=type=>groups().find(el=>el.dataset.missileType===type);
+const count=type=>Number(group(type).children[0].children[2].textContent);
+const action=type=>group(type).children[1];
 assert(panel.children.some(el=>el.textContent.includes('No missiles stationed')));
-units.push(m);
-assert.equal(civiMissileBaseInfo(base).missiles.length,1);
+assert.equal(groups().length,2);
+assert.equal(count('icbm'),0);assert.equal(count('nuclear_missile'),0);
+assert(action('icbm').disabled);assert(action('nuclear_missile').disabled);
+const stock=Array.from({length:50},(_,i)=>({...missile(),id:1000+i}));
+const nuclear={...missile(),id:2000,type:UNITS.NUCLEAR_MISSILE};
+units.push(...stock,nuclear);
 assert(civiInspectMissileBase(base));
-let choose=panel.children.find(el=>el.textContent.includes('Select target'));
-assert(choose&&!choose.disabled);
-let launchId=null;selectUnitForOrders=()=>true;window.civiFutureLaunchICBM=id=>launchId=id;
-choose.onclick();assert.equal(launchId,m.id);
+assert.equal(groups().length,2);assert.equal(count('icbm'),50);assert.equal(count('nuclear_missile'),1);
+assert.equal(panel.children.filter(el=>el.tagName==='BUTTON'&&el.textContent.includes('Select unit')).length,0);
+assert(!action('icbm').disabled);assert(!action('nuclear_missile').disabled);
+let launchId=null,nuclearId=null,selectedId=null;
+selectUnitForOrders=u=>{selectedId=u.id;return true;};
+window.civiFutureLaunchICBM=id=>launchId=id;beginNuclearLaunch=u=>nuclearId=u.id;
+action('icbm').onclick();assert.equal(launchId,stock[0].id);assert.equal(selectedId,launchId);
+action('nuclear_missile').onclick();assert.equal(nuclearId,nuclear.id);assert.equal(selectedId,nuclearId);
+// An older open panel chooses the next live missile, never a stale ID.
+const oldAction=action('icbm');units=units.filter(u=>u!==stock[0]);
+oldAction.onclick();assert.equal(launchId,stock[1].id);
+units=units.filter(u=>!stock.includes(u));
+launchId=null;oldAction.onclick();assert.equal(launchId,null);
+assert.equal(count('icbm'),0);assert(action('icbm').disabled);
+units.push(...stock);assert(civiInspectMissileBase(base));
+const previousVisible=civiFutureVisibleTargets;civiFutureVisibleTargets=()=>[];
+assert(civiInspectMissileBase(base));assert(action('icbm').disabled);assert(!action('nuclear_missile').disabled);
+civiFutureVisibleTargets=previousVisible;
 nuclearHistory=[{kind:'icbm',turn:turnNumber,civKey:own}];
-assert(civiInspectMissileBase(base));assert(panel.children.find(el=>el.textContent.includes('Select target')).disabled);
+assert(civiInspectMissileBase(base));assert(action('icbm').disabled);assert(action('nuclear_missile').disabled);
 nuclearHistory=[];
-base.missileBaseOwner=enemy;assert(civiInspectMissileBase(base));assert(!panel.children.some(el=>el.textContent.includes('Select target')));
+base.missileBaseOwner=enemy;assert(civiInspectMissileBase(base));assert.equal(groups().length,0);
 base.missileBaseOwner=own;civiFutureOwnedMissileBases=()=>[];
-assert(civiInspectMissileBase(base));assert(panel.children.find(el=>el.textContent.includes('Select target')).disabled);
+assert(civiInspectMissileBase(base));assert(action('icbm').disabled);assert(action('nuclear_missile').disabled);
 civiFutureOwnedMissileBases=()=>[base];
+// Non-missile units at the installation can still be selected.
+units.push(make(2001,base,own));assert(civiInspectMissileBase(base));
+assert(panel.children.some(el=>el.tagName==='BUTTON'&&el.textContent.includes('Select unit')));
 isMovingMode=isRangedAttackMode=isNuclearLaunchMode=isDisembarkMode=false;mapOrderMode=null;
 isAnimatingAction=false;pixelToHex=()=>({col:base.col,row:base.row});civiRequestMapPaint=()=>{};
 handleCanvasClick(0,0);assert(document.getElementById('terrain-info-title').textContent.includes('Missile Base'));assert.equal(selectedUnit,null);
 assert.match(IMPROVEMENTS.MISSILE_BASE.desc,/Work: 5 turns/);assert(!IMPROVEMENTS.MISSILE_BASE.desc.includes('7 turns'));
-console.log('PASS empty base, missile selection, launch controls, used launch limit, foreign/inactive base, actual map click, construction time');
+console.log('PASS two fixed groups with zero or 50 missiles, both launch actions, stale inventory, no targets, launch limit, foreign/inactive base, ordinary units, actual map click, construction time');
 console.log('PASS conventional damage, intact improvements, no fallout, separate effects, interception, visibility, map target click and explicit confirmation');
 }
