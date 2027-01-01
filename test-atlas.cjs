@@ -1,6 +1,6 @@
 // Node.js 24. Offline gameplay tests with simulated browser APIs.
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
-const page=fs.readFileSync(require('path').join(__dirname,'EMPIREON_v87_79_Grouped_Missile_Base.html'),'utf8');
+const page=fs.readFileSync(require('path').join(__dirname,'EMPIREON_v87_80_City_Air_Defense.html'),'utf8');
 const ids=new Map(),events={},noop=()=>{},storage=new Map(),win={};
 const canvas=new Proxy({measureText:()=>({width:70}),createLinearGradient:()=>({addColorStop:noop}),createRadialGradient:()=>({addColorStop:noop}),getImageData:()=>({data:[]})},{get:(t,k)=>k in t?t[k]:noop});
 class E{
@@ -22,6 +22,7 @@ try{
  let i=0;for(const [_,js] of page.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi))run(js,'script'+(++i));
  console.log('Scripts booted',i);
  run('('+checks.toString()+')()','atlas-checks');
+ run('('+modernChecks.toString()+')()','city-air-defense-checks');
 }catch(e){console.error(e.stack.slice(-1350));process.exitCode=1;}
 function checks(){
 for(const [key,v] of Object.entries({'cfg-mapsize':'small','cfg-difficulty':'normal','cfg-player-civ':'EGYPT','cfg-water':'55','cfg-rivals':'3','cfg-mapstyle':'continent'}))document.getElementById(key).value=v;
@@ -314,4 +315,60 @@ function coastChecks(){
  }
  assert(seams>0&&lakes>0);
  console.log('PASS',checks,'seeded coastline fixtures, polar lanes, connected islands, inland lakes, repeatability and saved terrain');
+}
+
+function modernChecks(){
+ for(const [key,v] of Object.entries({'cfg-mapsize':'small','cfg-difficulty':'normal','cfg-player-civ':'EGYPT','cfg-water':'55','cfg-rivals':'3','cfg-mapstyle':'continent'}))document.getElementById(key).value=v;
+ syncMapConfig=()=>{};updateUI=()=>{};drawGame=()=>{};showMsg=()=>{};initAudio=()=>{};playSound=()=>{};updateActionQueueBar=()=>{};centerCameraOn=()=>{};startNewGameFromConfig(false);
+ const own=playerCivKey,ai=aiCivilizations[0],enemy=ai.civKey;
+ const tile=(c,r)=>map[c][r];
+ for(const p of map.flat())Object.assign(p,{terrain:TERRAIN.PLAINS,improvement:null,resource:null,hasRoad:false,falloutUntil:0,forwardAirfieldOwner:null,missileBaseOwner:null,outpostOwner:null,teleportOwner:null});
+ aiLandCache={map:null,groups:null};civiSiteChanged(tile(8,12),null);
+ const city=(id,civKey,col,row,population,buildings)=>({id,civKey,col,row,population,buildings,name:'Test '+id,productionQueue:[],allocation:{growth:.25,gold:.25,science:.25,production:.25}});
+ const metro=city(301,own,26,12,32,['MISSILE_DEFENSE']),base=city(302,enemy,8,12,32,['AIRPORT']);
+ cities=[metro,base];
+ const mk=(id,civKey,type,col,row)=>({...units[0],id,civKey,type,col,row,hp:type.maxHp,movesLeft:type.maxMoves,attackUsed:0,attacksUsed:0,airAttackUsed:false,transportId:null,workerProject:null,automation:null,plannedRoute:null,status:'active',aiSettlementGoal:null,aiWorkGoal:null});
+ const fighter=mk(303,enemy,UNITS.FIGHTER,8,12);
+ const target=mk(304,own,UNITS.ARCHER,21,12);
+ const scout=mk(305,enemy,UNITS.SCOUT,19,12);
+ const worker=mk(306,enemy,UNITS.WORKER,12,12);
+ units=[fighter,target,scout,worker];ai.unlockedTechs=new Set(['FLIGHT']);
+ unlockedTechs.add(Object.keys(TECHNOLOGIES).find(k=>TECHNOLOGIES[k].era===5));
+ assert.equal(cityPanoramaEra(metro),5);
+ const big=cityPanoramaLayout(metro,1600,false,null),small=cityPanoramaLayout({...metro,population:4},1600,false,null);
+ assert(big.places.filter(v=>v.home).length>=60);assert(big.landWidth>small.landWidth*1.6);
+ assert(big.places.every(p=>p.x>=0&&p.x<=1600));
+ assert.equal(UNITS.TANK.range,2);assert(civiIsCaptureUnit(mk(309,own,UNITS.TANK,24,12)));
+ const g=document.createElement('canvas').getContext('2d');cityPanoramaHouse(g,CITY_PANORAMA_SKINS[5],5,.72,32);
+ assert(worldHexDistance(fighter,target)>fighter.type.range);
+ assert(nuclearVisibleHexes(enemy).has(fogKey(target.col,target.row)));
+ assert(civiAirAttackPlan(fighter,target));
+ attemptAutomaticInterception=()=>({intercepted:false});
+ observeSleepingUnits=()=>{};recordHistoryEvent=()=>{};playUnitAttackAudio=()=>{};
+ const oldHp=target.hp;assert(civi80AirTurn(ai,fighter));assert(!units.includes(target)||target.hp<oldHp);
+ assert.equal(fighter.col,base.col);assert.equal(fighter.row,base.row);assert.equal(fighter.movesLeft,0);assert.equal(fighter.attacksUsed,1);
+ // Known distant front can make a forward airfield useful, and the worker uses the standard construction order.
+ fighter.movesLeft=getUnitMaxMoves(fighter);resetUnitAttacks(fighter);
+ const distant=mk(307,own,UNITS.ARCHER,26,12);units=units.filter(v=>v!==target);units.push(distant);
+ scout.col=24;const fieldJob=civi80AirfieldJob(ai,worker);assert(fieldJob&&fieldJob.type==='FORWARD_AIRFIELD');
+ assert(!workerBuildProblem(worker,'FORWARD_AIRFIELD',tile(fieldJob.col,fieldJob.row)));
+ worker.col=fieldJob.col;worker.row=fieldJob.row;
+ worker.aiWorkGoal=fieldJob;aiWorkerTurn(ai,worker);
+ assert.equal(worker.workerProject?.type,'FORWARD_AIRFIELD');
+ const p=worker.workerProject;for(let i=0;i<p.total;i++){turnNumber++;advanceWorkerProject(worker);}
+ assert.equal(tile(fieldJob.col,fieldJob.row).improvement,'FORWARD_AIRFIELD');assert.equal(tile(fieldJob.col,fieldJob.row).forwardAirfieldOwner,enemy);
+ // Local defense known to the player only, including own city and visible batteries.
+ const hidden=mk(308,enemy,UNITS.ANTI_MISSILE,6,12);units.push(hidden);
+ playerVisibleHexes=new Set([fogKey(metro.col,metro.row)]);
+ assert(civi80DefenseSources().some(s=>s.id===metro.id));assert(!civi80DefenseSources().some(s=>s.id===hidden.id));
+ playerVisibleHexes.add(fogKey(hidden.col,hidden.row));assert(civi80DefenseSources().some(s=>s.id===hidden.id));
+ civi80DrawDefenseDomes();
+ // No manual next action when a develop-city worker has already started hidden work.
+ const mine=mk(310,own,UNITS.WORKER,25,12);units.push(mine);selectedUnit=mine;
+ mine.automation={mode:'develop',cityId:metro.id,paused:false};mine.workerProject={type:'FARM'};mine.movesLeft=0;
+ isAnimatingAction=false;let advanced=0;queueNext=()=>{advanced++;};
+ assert(civi80AdvanceDevelopWorker(mine));assert.equal(advanced,1);
+ isAnimatingAction=true;assert(!civi80AdvanceDevelopWorker(mine));assert.equal(advanced,1);isAnimatingAction=false;
+ mine.automation.paused=true;assert(!civi80AdvanceDevelopWorker(mine));
+ console.log('PASS dense skyline and glass renderer, two-tile tank range/capture, long-range AI sortie/landing, forward airfield project, fog-safe defense dome, worker queue handoff');
 }
